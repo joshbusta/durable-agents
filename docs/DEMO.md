@@ -15,7 +15,7 @@ dashboard `:8020`, A2A adapter `:8030` (it cannot share 8000 with the worker), `
 | P (proxy) | `AGENT_ID=demo LLM_MODE=live LLM_PROXY_PORT=8010 LLM_LEDGER_PATH=data/llm_calls.jsonl make llm-proxy` |
 | W (worker) | `CRASH_AT=write_entry:E-004 CRASH_DELAY_SECONDS=20 LLM_BASE_URL=http://localhost:8010/v1 make run DEV_FILE=dev-emr.demo.yaml` |
 | D (dashboard) | `make dashboard ARGS="--run-id emr-42 --worker http://localhost:8000 --port 8020"`, browser at http://localhost:8020 |
-| N (Nasiko, optional) | `WORKER_URL=http://localhost:8000 A2A_PUBLIC_URL=<tunnel URL or container URL> uv run python nasiko/a2a_server.py --port 8030` (needs PR #19; cc's T-09 owns the Nasiko side) |
+| N (Nasiko, optional) | `A2A_TOKEN=<token> TUNNEL=1 WORKER_URL=http://localhost:8000 A2A_PUBLIC_URL=<tunnel URL or container URL> uv run python nasiko/a2a_server.py --port 8030` (needs PR #19, which refuses to start exposed without `A2A_TOKEN`; Nasiko registers the token from the card's bearer scheme and only drives `nasiko-emr-<n>` IDs, never `emr-42`; cc's T-09 owns the Nasiko side) |
 | S (spare) | the inject script and the curl fallbacks |
 
 ## Pre-demo checklist (T-30 min)
