@@ -43,6 +43,13 @@ EXPECTED_TOOLS = (
 EXPECTED_OUTCOMES = {"E-001": "WRITTEN", "E-002": "SKIPPED_DONE", "E-003": "FLAGGED_CONFLICT", "E-004": "WRITTEN"}
 
 
+@pytest.fixture(autouse=True)
+def _clean_proxy_env(monkeypatch):
+    # Another test's script main() may have loaded the developer's ./.env into os.environ.
+    for name in ("LLM_SLOW_CALL", "LLM_SLOW_SECONDS", "PRICE_IN_PER_MTOK", "PRICE_OUT_PER_MTOK", "LLM_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def ledger_path(tmp_path):
     return tmp_path / "llm_calls.devin.jsonl"
