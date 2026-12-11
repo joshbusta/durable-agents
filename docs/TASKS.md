@@ -146,20 +146,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Left: after merge, devin updates ARCHITECTURE §5 (write_entry steps) and the §3 crash notes on main.
   - Resume note: Made the EMR write-back exactly-once under any crash point, as measured by 10 offline crash-window tests (kill before/after the write, after the graph record, and self-kill timing), by moving the self-kill onto the tool thread and adding a post-hoc duplicate flag so late paper double-documentation is never hidden.
 
-### T-20: Provenance query shows flags + the cited paper entries
-- Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h   | Claimed: 13:35
-- Depends on: T-06, T-07 (merged)
-- Touches: src/graph/queries.py (provenance query), tests/test_graph.py, docs/changes/devin-T-20-provenance-flags.md. Not `src/worker_api.py`: `/provenance` passes the rows through unchanged.
-- Contents: each provenance row also carries the Flag behind a FLAGGED write (`flag_id`, `kind`, `status`) and the IDs of every paper entry the flag cites (e.g. E-004 + E-004P), opaque IDs only (§6b). Keep the existing columns and the `$run_id` filter; rows for unflagged writes keep the flag columns null.
-- Acceptance: `make check`, with tests for a CONTRADICTION flag (cites E-003) and a DUPLICATE flag (cites E-004 + E-004P).
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/13
-- Handoff (devin):
-  - Works: `provenance(conn, run_id)` rows gain `flag_id`, `flag_kind`, `flag_status`, `cites` (sorted cited DowntimeEntry IDs). All four are null for unflagged writes, still one row per write. `provenance_line(row)` returns `E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved`. `/provenance` passes the new columns through unchanged.
-  - Verify: `make check` (145 passed); `uv run pytest -q tests/test_graph.py -k end_to_end`.
-  - Gotchas: the columns are named `flag_kind`/`flag_status` because `status` is already the write status. The Flag is joined via `EmrWrite.flag_id`, so a write must pass `flag_id` to `record_write` (write_entry already does).
-  - Left: after merge, devin updates the §6 provenance query on main. Read-only query, no crash test needed.
-  - Resume note: Made the provenance graph query surface the clinician-review punchline: each write row carries its flag kind/status and the cited paper entries. Covered by an end-to-end Relate test asserting the DUPLICATE (E-004 + E-004P) and CONTRADICTION (E-003) rows.
-
 > **L4 plan (human, 13:55): the proof layer.** Diagrid discards token usage, so the LLM proxy + ledger is the only token record. Contract: `LedgerRecord` in `src/contracts.py` (one JSONL line per LLM call that actually executes; re-run = same `prompt_hash` under two `boot_id`s).
 > - **cc:** T-05b ledger on `LedgerRecord` + live crash test (follow-up to T-05, merged in PR #10), then T-09 Nasiko integration attempt (30-min timebox).
 > - **devin:** T-20 provenance shows flags + cited paper entries; T-21 `write_entry` crash-timing guarantee + post-hoc duplicate flag; T-10b/T-11 token_report + baseline_run on `LedgerRecord`.
@@ -455,6 +441,20 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-20: Provenance query shows flags + the cited paper entries
+- Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h   | Claimed: 13:35
+- Depends on: T-06, T-07 (merged)
+- Touches: src/graph/queries.py (provenance query), tests/test_graph.py, docs/changes/devin-T-20-provenance-flags.md. Not `src/worker_api.py`: `/provenance` passes the rows through unchanged.
+- Contents: each provenance row also carries the Flag behind a FLAGGED write (`flag_id`, `kind`, `status`) and the IDs of every paper entry the flag cites (e.g. E-004 + E-004P), opaque IDs only (§6b). Keep the existing columns and the `$run_id` filter; rows for unflagged writes keep the flag columns null.
+- Acceptance: `make check`, with tests for a CONTRADICTION flag (cites E-003) and a DUPLICATE flag (cites E-004 + E-004P).
+- Status: **merged** (PR #13, https://github.com/joshbusta/durable-agents/pull/13). ARCHITECTURE §6 query updated on main (`arch: T-20`).
+- Handoff (devin):
+  - Works: `provenance(conn, run_id)` rows gain `flag_id`, `flag_kind`, `flag_status`, `cites` (sorted cited DowntimeEntry IDs). All four are null for unflagged writes, still one row per write. `provenance_line(row)` returns `E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved`. `/provenance` passes the new columns through unchanged.
+  - Verify: `make check` (145 passed); `uv run pytest -q tests/test_graph.py -k end_to_end`.
+  - Gotchas: the columns are named `flag_kind`/`flag_status` because `status` is already the write status. The Flag is joined via `EmrWrite.flag_id`, so a write must pass `flag_id` to `record_write` (write_entry already does).
+  - Left: after merge, devin updates the §6 provenance query on main. Read-only query, no crash test needed.
+  - Resume note: Made the provenance graph query surface the clinician-review punchline: each write row carries its flag kind/status and the cited paper entries. Covered by an end-to-end Relate test asserting the DUPLICATE (E-004 + E-004P) and CONTRADICTION (E-003) rows.
 
 ### T-17: Worker HTTP API (every demo action is an endpoint)
 - Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h   | Claimed: 13:40
