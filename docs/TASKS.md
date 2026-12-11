@@ -50,59 +50,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: src/llm_ledger/, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, Makefile (`llm-proxy` stub line only), docs/changes/devin-T-05-llm-proxy.md
 - Status: started (needs crash test by cc). Full spec under Backlog. Native `tools`/`tool_calls` only, per the cc → devin Request.
 
-### T-19: Conflict-free docs (changelog files per PR; ARCHITECTURE body edits go to main)
-- Layer: process   | Owner: cc   | Branch: cc/T-19-docs-no-conflicts   | Est: 0.25h   | Claimed: 13:25 (human asked for it)
-- Touches: AGENTS.md (rules 5, 6, new rule 10, DoD #4), docs/ARCHITECTURE.md (header sentence, §7 layout line, Changelog section → pointer), docs/changes/ (new)
-- Why: every PR appended to the one changelog list at the bottom of ARCHITECTURE.md, so parallel PRs from cc and devin always conflicted.
-- Status: **PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/9.**
-- Handoff (cc):
-  - Works:
-    - The new rules (once #9 merges): **PR branches never edit `docs/ARCHITECTURE.md` or `docs/TASKS.md`.** ARCHITECTURE body edits go to `main` as a small `arch: T-XX …` commit right after your PR merges (AGENTS.md rule 5).
-    - Each PR that changes behavior/interfaces/layout adds `docs/changes/<branch name, / → ->.md` (rule 10).
-    - The 10 old changelog lines were moved verbatim into `docs/changes/`.
-  - Verify: `make check` (no code change). `cat docs/changes/*-*.md | sort` lists all entries. PR #8 already follows the new rules and is mergeable alongside #9.
-  - Left: nothing. After #8 merges, cc pushes #8's ARCHITECTURE body edits to main.
-  - Gotchas:
-    - **devin:** if an open branch of yours edits ARCHITECTURE.md, move the changelog line into `docs/changes/<your-branch>.md`, restore ARCHITECTURE.md to main's version on the branch, and push the body edit to main after the merge.
-    - Direct pushes to main still need `git pull --rebase` first. TASKS.md can still conflict between direct pushes, but a rebase of a small commit is trivial.
-
-### T-07: Wire Relate + mock EMR into the tools
-- Layer: L3   | Owner: cc   | Branch: cc/T-07-phase2 (phase 1 was cc/T-07-wire-backends)   | Est: 1h   | Claimed: 12:46, phase 2 13:05
-- Touches (phase 2): src/tools/deps.py, src/stubs.py (delete), tests/test_tools.py, dev-emr.cc.yaml + dev-emr.demo.yaml (`RELATE_PATH`/`EMR_PATH` env lines only), docs/ARCHITECTURE.md. Not `src/app.py` / `src/worker_api.py` (T-17 is unclaimed; `/paper-entries` + `/provenance` wiring moves to T-17, since the endpoints don't exist yet).
-- Status: **phase 1 merged (PR #6). Phase 2 done, PR open: https://github.com/joshbusta/durable-agents/pull/8.** After the merge, cc tags `l3-green` and pushes #8's ARCHITECTURE body edits to main (T-19 rule 5). #8 is up to date with main (T-12 merged in, 86 passed).
-- Handoff (cc, phase 2):
-  - Works: `build_deps()` defaults to `RelateDowntimeLog` at `$RELATE_PATH` (fallback `data/memory.<AGENT_ID>.rl`). `src/stubs.py` is deleted. Tool tests run on a seeded temp `.rl`, and late entries go in via `repo.upsert_entry`. The dev yamls set `RELATE_PATH`/`EMR_PATH` (demo: `data/memory.rl`, `data/emr.json`).
-  - Crash test `cc-emr-4`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
-    - Across both processes, every tool START appears once except `write_entry E-004` (2: the interrupted step).
-    - EMR has exactly 2 agent records (E-001, E-004).
-    - `make verify-graph`: `OK: 0 duplicates`.
-    - Provenance: 4 EmrWrites (DONE/SKIPPED/FLAGGED/DONE), plus an OPEN CONTRADICTION Flag citing E-003.
-    - Attach returned 200.
-  - Verify: `make check` (75 passed). `rm -f data/emr.cc.json data/memory.cc.rl && RELATE_PATH=data/memory.cc.rl make seed && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue. Stop the app, then `RELATE_PATH=data/memory.cc.rl make verify-graph`.
-  - Left: `/paper-entries` and `/provenance` wiring moved to T-17 (the endpoints don't exist yet). Tag `l3-green` after #8 merges.
-  - Gotchas:
-    - **Seed before every fresh run.** `list_queue` reads the graph, so an unseeded `.rl` gives an empty queue.
-    - Reset both files together (`data/emr.cc.json` + `data/memory.cc.rl`).
-    - Stop the app before `make seed` / `make verify-graph` (one opener per `.rl`).
-    - Only `load_queue` and `fetch_emr_state` write `Step` nodes (2 per run). The per-entry tools record Decision/EmrWrite/Flag instead.
-  - Resume note: (cc) Crash test on the Relate-backed agent: killed mid-write, resumed with the same workflow ID, 1 of 10 tool executions re-ran, 0 duplicate graph nodes/edges, 0 duplicate EMR writes.
-- Handoff (cc, phase 1):
-  - Works: tools run on the real `MockEmr` (JSON, survives crashes), `src.rules` and `src.fixtures`, all wired in `src/tools/deps.py::build_deps()`. The log is still `InMemoryDowntimeLog` over the fixtures.
-  - Crash test `cc-emr-3`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
-    - E-001's write landed before the crash and was not repeated.
-    - Only `write_entry E-004` re-ran.
-    - `data/emr.cc.json` has exactly 2 agent records (`EMR-cc-emr-3:write:E-001`, `…:E-004`).
-    - Attach returned 200.
-  - Verify: `make check` (62 passed). `rm -f data/emr.cc.json && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue.
-  - Phase 2 (after #5):
-    - `log=RelateDowntimeLog()` in `build_deps`, then delete `src/stubs.py`.
-    - Point tests at a temp `.rl`.
-    - `make seed` before running, stop the app, crash test, then `make verify-graph`.
-    - Tag `l3-green`.
-  - Gotchas:
-    - **The EMR file persists between runs.** A new run ID against an old `data/emr.cc.json` correctly sees earlier agent writes as already in the EMR (`SKIPPED_DONE`). Delete it before a fresh scenario (`make demo-reset` in T-16).
-    - Live LLM finding: without the stricter prompt, `gpt-4o-mini` skipped `write_entry` for DONE_ON_PAPER and reported the outcome itself. The prompt now forbids that. The mock LLM (T-05) should also call `write_entry` for every entry.
-
 ## Ready (claimable, dependencies met)
 
 ### T-17: Worker HTTP API (every demo action is an endpoint)
@@ -251,7 +198,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Acceptance: `make check && RELATE_PATH=data/memory.devin.rl uv run python scripts/seed_graph.py && RELATE_PATH=data/memory.devin.rl uv run python scripts/seed_graph.py && RELATE_PATH=data/memory.devin.rl make verify-graph`. Seeding twice still gives 0 duplicates.
 - Handoff: _(empty)_
 
-### T-07: Wire Relate + mock EMR into the tools
+### T-07 (spec, done, see Done): Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-relate   | Est: 1h
 - Depends on: T-04, T-06 (and T-03)
 - Touches: src/tools/, src/app.py, src/worker_api.py (`/paper-entries`, `/provenance` only), src/stubs.py (delete)
@@ -430,6 +377,59 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## Done
 
+### T-19: Conflict-free docs (changelog files per PR; ARCHITECTURE body edits go to main)
+- Layer: process   | Owner: cc   | Branch: cc/T-19-docs-no-conflicts   | Est: 0.25h   | Claimed: 13:25 (human asked for it)
+- Touches: AGENTS.md (rules 5, 6, new rule 10, DoD #4), docs/ARCHITECTURE.md (header sentence, §7 layout line, Changelog section → pointer), docs/changes/ (new)
+- Why: every PR appended to the one changelog list at the bottom of ARCHITECTURE.md, so parallel PRs from cc and devin always conflicted.
+- Status: **Done.** PR #9 merged (522b776).
+- Handoff (cc):
+  - Works:
+    - The new rules (once #9 merges): **PR branches never edit `docs/ARCHITECTURE.md` or `docs/TASKS.md`.** ARCHITECTURE body edits go to `main` as a small `arch: T-XX …` commit right after your PR merges (AGENTS.md rule 5).
+    - Each PR that changes behavior/interfaces/layout adds `docs/changes/<branch name, / → ->.md` (rule 10).
+    - The 10 old changelog lines were moved verbatim into `docs/changes/`.
+  - Verify: `make check` (no code change). `cat docs/changes/*-*.md | sort` lists all entries. PR #8 already follows the new rules and is mergeable alongside #9.
+  - Left: nothing. After #8 merges, cc pushes #8's ARCHITECTURE body edits to main.
+  - Gotchas:
+    - **devin:** if an open branch of yours edits ARCHITECTURE.md, move the changelog line into `docs/changes/<your-branch>.md`, restore ARCHITECTURE.md to main's version on the branch, and push the body edit to main after the merge.
+    - Direct pushes to main still need `git pull --rebase` first. TASKS.md can still conflict between direct pushes, but a rebase of a small commit is trivial.
+
+### T-07: Wire Relate + mock EMR into the tools
+- Layer: L3   | Owner: cc   | Branch: cc/T-07-phase2 (phase 1 was cc/T-07-wire-backends)   | Est: 1h   | Claimed: 12:46, phase 2 13:05
+- Touches (phase 2): src/tools/deps.py, src/stubs.py (delete), tests/test_tools.py, dev-emr.cc.yaml + dev-emr.demo.yaml (`RELATE_PATH`/`EMR_PATH` env lines only), docs/ARCHITECTURE.md. Not `src/app.py` / `src/worker_api.py` (T-17 is unclaimed; `/paper-entries` + `/provenance` wiring moves to T-17, since the endpoints don't exist yet).
+- Status: **Done.** Phase 1 PR #6, phase 2 PR #8 merged (a0bdae4); tagged `l3-green`. ARCHITECTURE updated on main (2968816).
+- Handoff (cc, phase 2):
+  - Works: `build_deps()` defaults to `RelateDowntimeLog` at `$RELATE_PATH` (fallback `data/memory.<AGENT_ID>.rl`). `src/stubs.py` is deleted. Tool tests run on a seeded temp `.rl`, and late entries go in via `repo.upsert_entry`. The dev yamls set `RELATE_PATH`/`EMR_PATH` (demo: `data/memory.rl`, `data/emr.json`).
+  - Crash test `cc-emr-4`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
+    - Across both processes, every tool START appears once except `write_entry E-004` (2: the interrupted step).
+    - EMR has exactly 2 agent records (E-001, E-004).
+    - `make verify-graph`: `OK: 0 duplicates`.
+    - Provenance: 4 EmrWrites (DONE/SKIPPED/FLAGGED/DONE), plus an OPEN CONTRADICTION Flag citing E-003.
+    - Attach returned 200.
+  - Verify: `make check` (75 passed). `rm -f data/emr.cc.json data/memory.cc.rl && RELATE_PATH=data/memory.cc.rl make seed && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue. Stop the app, then `RELATE_PATH=data/memory.cc.rl make verify-graph`.
+  - Left: `/paper-entries` and `/provenance` wiring moved to T-17 (the endpoints don't exist yet). Tag `l3-green` after #8 merges.
+  - Gotchas:
+    - **Seed before every fresh run.** `list_queue` reads the graph, so an unseeded `.rl` gives an empty queue.
+    - Reset both files together (`data/emr.cc.json` + `data/memory.cc.rl`).
+    - Stop the app before `make seed` / `make verify-graph` (one opener per `.rl`).
+    - Only `load_queue` and `fetch_emr_state` write `Step` nodes (2 per run). The per-entry tools record Decision/EmrWrite/Flag instead.
+  - Resume note: (cc) Crash test on the Relate-backed agent: killed mid-write, resumed with the same workflow ID, 1 of 10 tool executions re-ran, 0 duplicate graph nodes/edges, 0 duplicate EMR writes.
+- Handoff (cc, phase 1):
+  - Works: tools run on the real `MockEmr` (JSON, survives crashes), `src.rules` and `src.fixtures`, all wired in `src/tools/deps.py::build_deps()`. The log is still `InMemoryDowntimeLog` over the fixtures.
+  - Crash test `cc-emr-3`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
+    - E-001's write landed before the crash and was not repeated.
+    - Only `write_entry E-004` re-ran.
+    - `data/emr.cc.json` has exactly 2 agent records (`EMR-cc-emr-3:write:E-001`, `…:E-004`).
+    - Attach returned 200.
+  - Verify: `make check` (62 passed). `rm -f data/emr.cc.json && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue.
+  - Phase 2 (after #5):
+    - `log=RelateDowntimeLog()` in `build_deps`, then delete `src/stubs.py`.
+    - Point tests at a temp `.rl`.
+    - `make seed` before running, stop the app, crash test, then `make verify-graph`.
+    - Tag `l3-green`.
+  - Gotchas:
+    - **The EMR file persists between runs.** A new run ID against an old `data/emr.cc.json` correctly sees earlier agent writes as already in the EMR (`SKIPPED_DONE`). Delete it before a fresh scenario (`make demo-reset` in T-16).
+    - Live LLM finding: without the stricter prompt, `gpt-4o-mini` skipped `write_entry` for DONE_ON_PAPER and reported the outcome itself. The prompt now forbids that. The mock LLM (T-05) should also call `write_entry` for every entry.
+
 ### T-12: Paper-duplicate scenario (injection + end-to-end offline test)
 - Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h   | Claimed: 12:54
 - Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
@@ -562,3 +562,4 @@ _(git tags that demo correctly, with the command that demos them)_
 
 - `l1-green` (851a4da): unchanged quickstart crash test. `make l1-app`, then follow `make crash-test` with a fresh `cc-l1-<n>`.
 - `l2-green` (ace4b22): domain agent on stubs. `CRASH_AT=fetch_emr_state make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue.
+- `l3-green` (a0bdae4): tools on the Relate graph + JSON MockEmr. `rm -f data/emr.cc.json data/memory.cc.rl && RELATE_PATH=data/memory.cc.rl make seed && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue; stop the app, then `RELATE_PATH=data/memory.cc.rl make verify-graph` (0 duplicates).
