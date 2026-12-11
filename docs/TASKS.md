@@ -45,6 +45,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
+- Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
+- Why: T-22's adapter accepts only `nasiko-emr-<n>`; the worker (`validate_run_id`), the ledger (`find_run_id`) and the mock LLM (`src/llm_ledger/mock.py`) accept only `(cc|devin)-emr-<n>|emr-42`, so every Nasiko run got a 400.
+- Touches: src/contracts.py (`_RUN_ID_RE` + messages only), src/llm_ledger/mock.py (its run-ID regex + message), tests/test_contracts.py, tests/test_llm_ledger.py (one case), docs/changes/cc-T-25-nasiko-run-id.md
+- Acceptance: `make check`; `validate_run_id("nasiko-emr-1")` ok, `find_run_id` finds it, the mock plans a `nasiko-emr-<n>` run; `emr-42` and the old forms unchanged.
+- Handoff: _(empty)_
+
 ### T-24: Judge-facing README (human, 14:12)
 - Layer: L6   | Owner: devin   | Branch: devin/T-24-readme   | Est: 30m   | Claimed: 14:51
 - Touches: README.md, docs/changes/devin-T-24-readme.md
