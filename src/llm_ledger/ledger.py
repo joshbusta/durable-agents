@@ -31,7 +31,13 @@ class Ledger:
     def read(self) -> list[dict]:
         if not self.path.exists():
             return []
-        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+        lines = []
+        for raw in self.path.read_text().splitlines():
+            try:
+                lines.append(json.loads(raw))
+            except json.JSONDecodeError:
+                continue  # a partial line left by a crash or a full disk; never block later calls
+        return lines
 
     def segment(self) -> str:
         if self.segment_path.exists():
@@ -61,8 +67,13 @@ class Ledger:
                 "completion_tokens": int(completion_tokens),
                 "segment": self.segment(),
             }
-            with self.path.open("a") as f:
-                f.write(json.dumps(line) + "\n")
+            with self.path.open("a+b") as f:
+                f.seek(0, os.SEEK_END)
+                if f.tell():
+                    f.seek(-1, os.SEEK_END)
+                    if f.read(1) != b"\n":
+                        f.write(b"\n")  # terminate a partial line so the new record stays parseable
+                f.write((json.dumps(line) + "\n").encode())
                 f.flush()
                 os.fsync(f.fileno())
             return line
