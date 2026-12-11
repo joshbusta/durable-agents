@@ -6,7 +6,7 @@ DEV_FILE ?= dev-emr.cc.yaml
 # Lint only our own code, never the unchanged quickstart files (main.py, crash_test.py).
 LINT_PATHS := $(wildcard src scripts tests)
 
-.PHONY: dashboard help check lint test crash-test l1-app verify-graph run llm-proxy seed baseline token-report demo-reset
+.PHONY: dashboard help check lint test crash-test l1-app verify-graph run llm-proxy seed baseline token-report demo-reset preflight
 
 help:
 	@grep -E '^[a-z0-9-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-14s %s\n",$$1,$$2}'
@@ -58,3 +58,6 @@ dashboard: ## Demo dashboard on $$CHAOS_PORT, HTTP client of the worker (ARGS="-
 
 demo-reset: ## Back up + recreate the demo graph, EMR and ledger, reseed, EMR up; prints the emr-42 purge (T-23)
 	uv run python scripts/demo_reset.py $(ARGS)
+
+preflight: ## Read-only pre-demo check: PASS/FAIL for worker, proxy, ledger, graph, EMR mode, emr-42, dashboard, Nasiko (T-27)
+	uv run python scripts/preflight.py $(ARGS)
