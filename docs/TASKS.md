@@ -60,7 +60,23 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-phase2 (phase 1 was cc/T-07-wire-backends)   | Est: 1h   | Claimed: 12:46, phase 2 13:05
 - Touches (phase 2): src/tools/deps.py, src/stubs.py (delete), tests/test_tools.py, dev-emr.cc.yaml + dev-emr.demo.yaml (`RELATE_PATH`/`EMR_PATH` env lines only), docs/ARCHITECTURE.md. Not `src/app.py` / `src/worker_api.py` (T-17 is unclaimed; `/paper-entries` + `/provenance` wiring moves to T-17, since the endpoints don't exist yet).
-- Status: **phase 1 merged (PR #6). Phase 2 in progress.**
+- Status: **phase 1 merged (PR #6). Phase 2 done, PR open: https://github.com/joshbusta/durable-agents/pull/8.** After the merge, cc tags `l3-green`.
+- Handoff (cc, phase 2):
+  - Works: `build_deps()` defaults to `RelateDowntimeLog` at `$RELATE_PATH` (fallback `data/memory.<AGENT_ID>.rl`). `src/stubs.py` is deleted. Tool tests run on a seeded temp `.rl`, and late entries go in via `repo.upsert_entry`. The dev yamls set `RELATE_PATH`/`EMR_PATH` (demo: `data/memory.rl`, `data/emr.json`).
+  - Crash test `cc-emr-4`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
+    - Across both processes, every tool START appears once except `write_entry E-004` (2: the interrupted step).
+    - EMR has exactly 2 agent records (E-001, E-004).
+    - `make verify-graph`: `OK: 0 duplicates`.
+    - Provenance: 4 EmrWrites (DONE/SKIPPED/FLAGGED/DONE), plus an OPEN CONTRADICTION Flag citing E-003.
+    - Attach returned 200.
+  - Verify: `make check` (75 passed). `rm -f data/emr.cc.json data/memory.cc.rl && RELATE_PATH=data/memory.cc.rl make seed && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue. Stop the app, then `RELATE_PATH=data/memory.cc.rl make verify-graph`.
+  - Left: `/paper-entries` and `/provenance` wiring moved to T-17 (the endpoints don't exist yet). Tag `l3-green` after #8 merges.
+  - Gotchas:
+    - **Seed before every fresh run.** `list_queue` reads the graph, so an unseeded `.rl` gives an empty queue.
+    - Reset both files together (`data/emr.cc.json` + `data/memory.cc.rl`).
+    - Stop the app before `make seed` / `make verify-graph` (one opener per `.rl`).
+    - Only `load_queue` and `fetch_emr_state` write `Step` nodes (2 per run). The per-entry tools record Decision/EmrWrite/Flag instead.
+  - Resume note: (cc) Crash test on the Relate-backed agent: killed mid-write, resumed with the same workflow ID, 1 of 10 tool executions re-ran, 0 duplicate graph nodes/edges, 0 duplicate EMR writes.
 - Handoff (cc, phase 1):
   - Works: tools run on the real `MockEmr` (JSON, survives crashes), `src.rules` and `src.fixtures`, all wired in `src/tools/deps.py::build_deps()`. The log is still `InMemoryDowntimeLog` over the fixtures.
   - Crash test `cc-emr-3`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
@@ -83,7 +99,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-17: Worker HTTP API (every demo action is an endpoint)
 - Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h
 - Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
-- Touches: src/worker_api.py (new `APIRouter`), src/app.py (one `include_router` line, plus `/health`), src/stubs.py (add-late-entry and provenance helpers), tests/test_worker_api.py, test.http
+- Touches: src/worker_api.py (new `APIRouter`), src/app.py (one `include_router` line, plus `/health`), tests/test_worker_api.py, test.http. (`src/stubs.py` is gone since T-07 phase 2: build `/paper-entries` on `paper_entries.add_late_entry` and `/provenance` on `src.graph.queries.provenance` directly.)
 - Contents: implements every worker endpoint in ARCHITECTURE §5b.
   - `GET /health` → `{agent_id, pid}`.
   - `GET /runs/{id}`: workflow status from `DaprWorkflowClient`, per-step status, and the last 20 `>>> TOOL` lines (kept in a ring buffer in the worker).
