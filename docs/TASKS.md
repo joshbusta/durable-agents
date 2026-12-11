@@ -49,7 +49,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: L6   | Owner: devin   | Branch: devin/T-24-readme   | Est: 30m   | Claimed: 14:51
 - Touches: README.md, docs/changes/devin-T-24-readme.md
 - Spec (human): pitch, the four sponsor tools and why, "resume, then check before every write", honest claims pointing to `make token-report`, the §6b synthetic-data note, quickstart, credit to the Diagrid quickstart.
-- Handoff: _(empty)_
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/21.
+- Handoff (devin, 15:05):
+  - Works: README for judges: pitch, resume-then-check, sponsor-tool table, claims + `make token-report` evidence, §6b note (explicitly not a compliance claim), offline + live quickstart, Diagrid quickstart credit.
+  - Verify: run the offline quickstart block in README (seed, verify-graph, token-report on the fixture); `make check` (199 passed).
+  - Left (cc/human): update the Nasiko row once T-09 lands (now "in progress"); paste live T-11 numbers if you want them in the README (only `cc-emr-7` counts are quoted). README links docs/DEMO.md (#20) and nasiko/ (#19).
+  - Resume note: Wrote the judge-facing README that states only measured, honest durability claims backed by a reproducible token-report command.
 
 ### T-23: Demo runbook + reset (human, 14:12)
 - Layer: L5   | Owner: devin   | Branch: devin/T-23-demo-runbook   | Est: 1h   | Claimed: 14:36
