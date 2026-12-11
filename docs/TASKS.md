@@ -38,11 +38,14 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-_(none)_
+### T-01: ★ L1 green: unchanged quickstart crash test + repo scaffold
+- Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h   | Claimed: 12:19
+- Touches: Makefile, .env.example, .gitignore, data/.gitkeep, pyproject.toml, uv.lock, tests/test_smoke.py
+- Status: started; full spec under Ready → moved here.
 
 ## Ready (claimable, dependencies met)
 
-### T-01: ★ L1 green: unchanged quickstart crash test + repo scaffold
+### T-01 (spec, claimed by cc, see In Progress)
 - Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h
 - Depends on: none (human runs `diagrid login` in a browser)
 - Touches: Makefile, .env.example, .gitignore, data/.gitkeep, pyproject.toml, uv.lock, tests/test_smoke.py
