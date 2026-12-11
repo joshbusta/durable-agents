@@ -1,0 +1,1 @@
+- 2026-12-11: T-12 (devin): `paper_entries.add_late_entry(entry_id, path=None) -> bool` (ValueError for IDs outside `fixtures.LATE_ENTRIES`). `scripts/inject_paper_duplicate.py [ENTRY_ID]` exits 2 if anything answers on `localhost:$APP_PORT` (default 8000).

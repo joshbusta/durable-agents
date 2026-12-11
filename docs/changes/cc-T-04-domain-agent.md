@@ -1,0 +1,2 @@
+- 2026-12-11: §3 runner internals (no base_url, usage discarded, native tools, sequential tool calls, built-in OTel) from reading diagrid 0.5.0 source (cc, T-04).
+- 2026-12-11: T-04 built the agent + tools on stubs; §3 adds that tool exceptions are never retried by Dapr, so retries happen inside tools (cc).

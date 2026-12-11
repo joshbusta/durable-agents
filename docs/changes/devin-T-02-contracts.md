@@ -1,0 +1,1 @@
+- 2026-12-11: `src/contracts.py` added (T-02, devin): enums (incl. `CheckOutcome` for `check_before_write`), pydantic models, deterministic ID helpers, `EmrClient`/`DowntimeLog` Protocols, 4 tool signature stubs returning opaque-ID JSON (`TOOL_OUTPUT_MODELS`). Contracts are now frozen.
