@@ -1,6 +1,9 @@
-"""T-05: the LLM proxy driven by the `openai` client, the way the runner drives it (native tool calls)."""
+"""T-05/T-05b: the LLM proxy driven by the `openai` client, the way the runner drives it (native tool calls).
+
+Ledger lines are `LedgerRecord`s (src/contracts.py); callers use the attributed path from caller.py."""
 
 import json
+import os
 import socket
 import threading
 import time
@@ -12,11 +15,13 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from src import emr_mock
-from src.agent import task_description
+from src.agent import configure_llm_routing, task_description
+from src.contracts import LedgerRecord, prompt_hash
 from src.graph.conn import connect
 from src.graph.repo import RelateDowntimeLog
 from src.graph.seed import seed
 from src.llm_ledger import mock
+from src.llm_ledger.caller import caller_base_url
 from src.llm_ledger.ledger import Ledger
 from src.llm_ledger.proxy import create_app
 from src.tools.deps import build_deps
@@ -50,9 +55,17 @@ def client(ledger_path, monkeypatch):
         yield c
 
 
+def _llm(client, segment="durable", boot="bootA", pid=4242):
+    base = caller_base_url("http://testserver/v1", segment, agent_id="devin", pid=pid, boot=boot)
+    return openai.OpenAI(base_url=base, api_key="mock-key", http_client=client)
+
+
+CALLER = "/c/durable/devin/4242/bootA/v1/chat/completions"
+
+
 @pytest.fixture
 def llm(client):
-    return openai.OpenAI(base_url="http://testserver/v1", api_key="mock-key", http_client=client)
+    return _llm(client)
 
 
 @pytest.fixture
@@ -134,36 +147,39 @@ def test_full_mock_sequence_for_the_fixture_queue(llm, deps, ledger_path):
 
     lines = Ledger(ledger_path).read()
     assert len(lines) == len(EXPECTED_TOOLS) + 1  # one call per tool turn + the final summary
-    assert [line["seq"] for line in lines] == list(range(1, len(lines) + 1))
-    assert {line["mode"] for line in lines} == {"mock"}
-    assert {line["model"] for line in lines} == {"gpt-4o-mini"}
-    assert {line["segment"] for line in lines} == {"unmarked"}
-    assert all(line["prompt_tokens"] > 0 and line["completion_tokens"] > 0 for line in lines)
-    prompts = [line["prompt_tokens"] for line in lines]
+    assert set(lines[0]) == set(LedgerRecord.model_fields)
+    records = [LedgerRecord.model_validate(x) for x in lines]
+    assert {(r.mode, r.model, r.segment, r.agent_id, r.pid, r.boot_id, r.run_id) for r in records} == {
+        ("mock", "gpt-4o-mini", "durable", "devin", 4242, "bootA", RUN)}
+    assert all(r.prompt_tokens > 0 and r.completion_tokens > 0 and r.usd == 0.0 for r in records)
+    prompts = [r.prompt_tokens for r in records]
     assert prompts == sorted(prompts)  # history grows every turn
-    assert set(lines[0]) == {"seq", "ts", "mode", "model", "prompt_tokens", "completion_tokens", "segment"}
+    assert len({r.prompt_hash for r in records}) == len(records)  # every turn is a new prompt
 
 
-def test_segments_split_a_durable_resume_from_a_naive_restart(client, llm, deps, ledger_path):
+def test_boot_ids_split_a_durable_resume_and_expose_the_one_rerun(client, llm, deps, ledger_path):
     impls = _impls(deps)
-    assert client.post("/ledger/mark", json={"label": "durable:pre-crash"}).json() == {"segment": "durable:pre-crash"}
     messages, executed = _start(), []
     for _ in range(6):
         _turn(llm, messages, impls, executed)
-    # crash: finished turns are replayed from history, so only the remaining calls reach the proxy
-    client.post("/ledger/mark", json={"label": "durable:post-restart"})
-    _run(llm, messages, impls, executed)
+    # The 7th LLM call executes (billed, ledgered) but the worker dies before it sees the answer.
+    llm.chat.completions.create(model="gpt-4o-mini", messages=messages, tools=TOOLS)
+    # Restart: a new boot. The 6 finished turns are replayed from history and never reach the proxy;
+    # the interrupted call re-runs with the SAME input (from history), then the run continues.
+    _run(_llm(client, boot="bootB", pid=5151), messages, impls, executed)
     assert executed == EXPECTED_TOOLS
 
-    client.post("/ledger/mark", json={"label": "baseline:run1"})
-    naive = []
-    _run(llm, _start("devin-emr-6"), impls, naive)  # a naive restart pays for every call again
+    naive = []  # a naive full restart pays for every call again
+    _run(_llm(client, segment="naive", boot="bootN"), _start("devin-emr-6"), impls, naive)
 
-    counts = {}
-    for line in Ledger(ledger_path).read():
-        counts[line["segment"]] = counts.get(line["segment"], 0) + 1
-    assert counts == {"durable:pre-crash": 6, "durable:post-restart": 5, "baseline:run1": 11}
-    assert client.get("/health").json()["segment"] == "baseline:run1"
+    records = Ledger(ledger_path).records()
+    durable = [r for r in records if r.segment == "durable"]
+    by_boot = {b: [r.prompt_hash for r in durable if r.boot_id == b] for b in ("bootA", "bootB")}
+    rerun = set(by_boot["bootA"]) & set(by_boot["bootB"])
+    replayed = [h for h in by_boot["bootA"] if h not in by_boot["bootB"]]
+    assert (len(by_boot["bootA"]), len(by_boot["bootB"]), len(rerun), len(replayed)) == (7, 5, 1, 6)
+    assert {r.pid for r in durable if r.boot_id == "bootB"} == {5151}
+    assert [(r.segment, r.run_id) for r in records if r.boot_id == "bootN"] == [("naive", "devin-emr-6")] * 11
 
 
 def test_rerun_of_the_interrupted_turn_returns_the_same_calls(llm, deps):
@@ -203,37 +219,51 @@ def test_no_write_without_a_successful_reconcile(llm, deps, ledger_path):
     assert len(Ledger(ledger_path).read()) < 25  # fits the runner's default AGENT_MAX_ITER
 
 
+def _rec(tokens):
+    return LedgerRecord(ts="2026-12-11T14:00:00.000Z", run_id=RUN, agent_id="devin", pid=1, boot_id="b",
+                        segment="durable", mode="mock", model="m", prompt_hash=prompt_hash([{"n": tokens}]),
+                        prompt_tokens=tokens, completion_tokens=tokens, usd=0.0)
+
+
 def test_partial_ledger_line_does_not_block_later_calls(ledger_path):
     ledger = Ledger(ledger_path)
-    ledger.append(mode="mock", model="m", prompt_tokens=1, completion_tokens=1)
+    ledger.append(_rec(1))
     with ledger_path.open("a") as f:
-        f.write('{"seq": 2, "ts": "2026-')  # torn write
-    line = ledger.append(mode="mock", model="m", prompt_tokens=2, completion_tokens=2)
-    assert line["seq"] == 2
-    assert [x["prompt_tokens"] for x in ledger.read()] == [1, 2]
+        f.write('{"ts": "2026-')  # torn write
+    ledger.append(_rec(2))
+    assert [x.prompt_tokens for x in ledger.records()] == [1, 2]
 
 
-def test_proxy_survives_restart_with_seq_and_segment(ledger_path):
+def test_ledger_survives_a_proxy_restart(ledger_path):
     with TestClient(create_app(mode="mock", ledger_path=ledger_path)) as c:
-        c.post("/ledger/mark", json={"label": "durable:pre-crash"})
-        c.post("/v1/chat/completions", json={"model": "m", "messages": _start()})
+        c.post(CALLER, json={"model": "m", "messages": _start()})
     with TestClient(create_app(mode="mock", ledger_path=ledger_path)) as c:
-        c.post("/v1/chat/completions", json={"model": "m", "messages": _start()})
-    assert [(x["seq"], x["segment"]) for x in Ledger(ledger_path).read()] == [
-        (1, "durable:pre-crash"),
-        (2, "durable:pre-crash"),
-    ]
+        c.post(CALLER.replace("bootA", "bootB"), json={"model": "m", "messages": _start()})
+    records = Ledger(ledger_path).records()
+    assert [r.boot_id for r in records] == ["bootA", "bootB"]
+    assert records[0].prompt_hash == records[1].prompt_hash  # same input, same hash, across boots
 
 
 @pytest.mark.parametrize(
-    ("body", "status"),
+    ("path", "body", "status"),
     [
-        ({"model": "m", "messages": [{"role": "user", "content": "no id here"}]}, 400),
-        ({"model": "m", "messages": _start(), "stream": True}, 400),
+        (CALLER, {"model": "m", "messages": [{"role": "user", "content": "no id here"}]}, 400),
+        (CALLER, {"model": "m", "messages": _start(), "stream": True}, 400),
+        ("/v1/chat/completions", {"model": "m", "messages": _start()}, 400),  # unattributed
+        ("/chat/completions", {"model": "m", "messages": _start()}, 400),
+        (CALLER.replace("/durable/", "/baseline/"), {"model": "m", "messages": _start()}, 400),
+        (CALLER.replace("/bootA/", "/bad.boot/"), {"model": "m", "messages": _start()}, 400),
+        (CALLER.replace("/4242/", "/abc/"), {"model": "m", "messages": _start()}, 422),
     ],
 )
-def test_bad_requests_are_rejected_and_not_billed(client, ledger_path, body, status):
-    assert client.post("/v1/chat/completions", json=body).status_code == status
+def test_bad_requests_are_rejected_and_not_billed(client, ledger_path, path, body, status):
+    assert client.post(path, json=body).status_code == status
+    assert Ledger(ledger_path).read() == []
+
+
+def test_mark_is_a_validated_no_op(client, ledger_path):
+    assert client.post("/ledger/mark", json={"label": "baseline:run1"}).json() == {
+        "segment": "baseline:run1", "ignored": True}
     assert Ledger(ledger_path).read() == []
 
 
@@ -266,18 +296,20 @@ def test_live_mode_passes_through_and_records_real_usage(ledger_path, monkeypatc
         mode="live", ledger_path=ledger_path, http_client=httpx.Client(transport=httpx.MockTransport(upstream))
     )
     with TestClient(app) as c:
-        ok = c.post("/v1/chat/completions", json={"model": "gpt-4o-mini", "messages": _start(), "tools": TOOLS})
-        bad = c.post("/v1/chat/completions", json={"model": "broken", "messages": _start()})
+        ok = c.post(CALLER, json={"model": "gpt-4o-mini", "messages": _start(), "tools": TOOLS})
+        bad = c.post(CALLER, json={"model": "broken", "messages": _start()})
     assert ok.status_code == 200
     assert ok.json()["choices"][0]["message"]["content"] == "hi"
     assert bad.status_code == 429
     assert str(seen[0].url) == "https://api.openai.com/v1/chat/completions"
     assert seen[0].headers["authorization"] == "Bearer sk-test"
     assert json.loads(seen[0].content)["tools"] == TOOLS
-    lines = Ledger(ledger_path).read()
-    assert [(x["mode"], x["model"], x["prompt_tokens"], x["completion_tokens"]) for x in lines] == [
-        ("live", "gpt-4o-mini-2024-07-18", 123, 7)
+    records = Ledger(ledger_path).records()
+    assert [(r.mode, r.model, r.prompt_tokens, r.completion_tokens, r.run_id) for r in records] == [
+        ("live", "gpt-4o-mini-2024-07-18", 123, 7, RUN)
     ]
+    assert records[0].prompt_hash == prompt_hash(_start(), TOOLS)
+    assert records[0].usd == pytest.approx((123 * 0.15 + 7 * 0.60) / 1e6)  # gpt-4o-mini list price defaults
 
 
 def test_live_mode_needs_an_api_key(ledger_path, monkeypatch):
@@ -302,8 +334,11 @@ def test_litellm_reaches_the_proxy_through_openai_base_url(ledger_path, monkeypa
             if server.started:
                 break
             time.sleep(0.05)
-        monkeypatch.setenv("OPENAI_BASE_URL", f"http://127.0.0.1:{port}/v1")
+        monkeypatch.setenv("LLM_BASE_URL", f"http://127.0.0.1:{port}/v1")
+        monkeypatch.setenv("AGENT_ID", "devin")
+        monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
         monkeypatch.setenv("OPENAI_API_KEY", "mock-key")
+        configure_llm_routing()  # exactly what src/app.py does at import
         import litellm
 
         response = litellm.completion(model="gpt-4o-mini", messages=_start(), tools=TOOLS)
@@ -313,4 +348,34 @@ def test_litellm_reaches_the_proxy_through_openai_base_url(ledger_path, monkeypa
     call = response.choices[0].message.tool_calls[0]
     assert call.function.name == "load_queue"
     assert json.loads(call.function.arguments) == {"run_id": RUN}
-    assert len(Ledger(ledger_path).read()) == 1
+    [record] = Ledger(ledger_path).records()
+    assert (record.segment, record.agent_id, record.run_id) == ("durable", "devin", RUN)
+    assert record.pid == os.getpid()
+
+
+def test_slow_call_holds_the_nth_call_of_a_run_once_per_proxy(ledger_path, monkeypatch):
+    monkeypatch.setenv("LLM_SLOW_CALL", "2")
+    monkeypatch.setenv("LLM_SLOW_SECONDS", "0.3")
+
+    def timed(c, path):
+        t = time.monotonic()
+        assert c.post(path, json={"model": "m", "messages": _start()}).status_code == 200
+        return time.monotonic() - t
+
+    with TestClient(create_app(mode="mock", ledger_path=ledger_path)) as c:
+        fast, slow = timed(c, CALLER), timed(c, CALLER)
+        again = timed(c, CALLER.replace("bootA", "bootB"))  # the re-run after the restart is not held
+        assert c.get("/health").json()["slow_call_used"] is True
+    assert slow >= 0.3 > max(fast, again)
+    assert len(Ledger(ledger_path).records()) == 3  # the held call was ledgered before the hold
+
+
+def test_caller_base_url_and_boot_id(monkeypatch):
+    from src.llm_ledger import caller
+
+    monkeypatch.setenv("AGENT_ID", "cc")
+    url = caller.caller_base_url("http://localhost:8011/v1/", "durable")
+    assert url == f"http://localhost:8011/c/durable/cc/{os.getpid()}/{caller.boot_id()}/v1"
+    assert caller.caller_base_url("http://localhost:8011", "naive", pid=7, boot="b").endswith("/c/naive/cc/7/b/v1")
+    with pytest.raises(ValueError):
+        caller.caller_base_url("http://x", "baseline")
