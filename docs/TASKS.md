@@ -45,6 +45,16 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-26: Plan B Nasiko publisher (human, 15:10)
+- Layer: L4   | Owner: devin   | Branch: devin/T-26-nasiko-publish   | Est: 1h   | Claimed: 15:12
+- Touches: src/nasiko_publish.py (new), scripts/publish_nasiko.py (new; human moved it from T-09's Plan B list to T-26, 15:10), tests/test_nasiko_publish.py (new), docs/changes/devin-T-26-nasiko-publish.md. **Not** nasiko/, src/llm_ledger/, src/app.py, src/tracing.py (cc, T-09).
+- Spec (human): fallback if T-09's Nasiko deploy misses the 15:30 cutoff. `scripts/publish_nasiko.py --run-id <id> [--ledger PATH] [--dry-run]` publishes the run's LedgerRecords as one Nasiko flow via the Flows API under `$NASIKO_URL/api`: POST /flows, one POST /flows/{id}/steps per record (ts order, agent_name `llm:<model>`, depth = boot index, input_summary `boot <n> · hash <12> · <p>/<c> tok · $<usd>` + `RE-RUN`), POST /flows/{id}/complete with totals. Deterministic flow_id (re-publish never makes a 2nd flow). Auth `NASIKO_URL` + `NASIKO_TOKEN` (Bearer) from env only, never ~/.nasiko/config.json, never logged. `--dry-run` sends nothing. Re-run rules from src/token_report.py. MockTransport tests incl. the cc-emr-7 shape.
+- Handoff: _(empty)_
+
+### T-27: `make preflight` (human, 15:10)
+- Layer: L5   | Owner: devin   | Est: 0.5h   | Queued after T-26, not claimed yet
+- Spec (human): read-only pre-demo check, pass/fail for: worker /health, LLM proxy up, ledger path writable, demo graph seeded, EMR mode = up, emr-42 not already used (via the worker API), dashboard reachable, NASIKO_URL reachable.
+
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
 - Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
 - Why: T-22's adapter accepts only `nasiko-emr-<n>`; the worker (`validate_run_id`), the ledger (`find_run_id`) and the mock LLM (`src/llm_ledger/mock.py`) accept only `(cc|devin)-emr-<n>|emr-42`, so every Nasiko run got a 400.
@@ -318,7 +328,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ### T-28: README Nasiko line reflects what shipped (human, 15:07)
 - Layer: L5   | Owner: devin   | Branch: devin/T-28-readme-nasiko   | Est: 0.25h
-- Depends on: T-09 merged (cc) · queued after T-26 (devin). **Do not start before T-09 merges.**
+- Depends on: T-09 merged (cc). **Do not start before T-09 merges.**
 - Touches: README.md (Nasiko row only), docs/changes/devin-T-28-readme-nasiko.md
 - Spec (human): change the README's Nasiko "Integration status: in progress (T-09)" to what actually shipped: Plan A (runs on Nasiko) or Plan B (publisher), using the wording from cc's T-09 handoff, not a guess.
 - Handoff: _(empty)_
