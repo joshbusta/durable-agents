@@ -48,7 +48,14 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-12: Paper-duplicate scenario (injection + end-to-end offline test)
 - Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h   | Claimed: 12:54
 - Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
-- Status: started. Full spec under Backlog.
+- Status: PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/7
+- Handoff (devin):
+  - Works: `src/paper_entries.py: add_late_entry(entry_id, path=None) -> bool` (ValueError for IDs outside `LATE_ENTRIES`). `scripts/inject_paper_duplicate.py [ENTRY_ID]` (default E-004P) exits 2 if `localhost:$APP_PORT` answers. The offline test runs the real `reconcile_entry_impl` / `write_entry_impl` on MockEmr + RelateDowntimeLog + rules: E-004 STILL_NEEDED → inject → FLAGGED_DUPLICATE, no EMR write, and one OPEN DUPLICATE Flag citing E-004 + E-004P. A re-run returns the same result.
+  - Verify: `make check` (82 passed). `RELATE_PATH=data/memory.devin.rl make seed && RELATE_PATH=data/memory.devin.rl APP_PORT=8101 uv run python scripts/inject_paper_duplicate.py && RELATE_PATH=data/memory.devin.rl make verify-graph`.
+  - For T-07/T-17: switch `/paper-entries` to `add_late_entry` (returns `added`). Map its ValueError to 422.
+  - Gotchas: the CLI's `APP_PORT` defaults to 8000 (the demo port). Pass `APP_PORT=8001`/`8101` for agent runs, or the refusal check looks at the wrong port. Late entries never appear in `list_queue`.
+  - Left: T-13 on Diagrid (cc).
+  - Resume note: Built a fault-injection path for the paper-duplicate scenario. It is proven by an offline end-to-end test in which check-then-write flags the duplicate (0 EMR writes, 0 graph duplicates on re-run), covered by 10 tests.
 
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-backends   | Est: 1h   | Claimed: 12:46
