@@ -38,35 +38,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-04: ★ Domain agent + tools + crash test with domain tools
-- Layer: L2   | Owner: cc   | Branch: cc/T-04-domain-agent   | Est: 1.5h   | Claimed: 12:31
-- Touches: src/agent.py, src/app.py, src/crash.py, src/tools/, src/stubs.py, dev-emr.cc.yaml, dev-emr.demo.yaml, test.http, Makefile (`run` stub line only), tests/test_tools_stub.py
-- Status: **L2 green at 12:38 (crash test with domain tools).** PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/4. After merge, cc tags `l2-green`.
-- Handoff (cc):
-  - Works:
-    - One Agent with 4 tools under `DaprWorkflowAgentRunner`. App ID and Catalyst agent `emr-reconciler` (created).
-    - `write_entry` does check-then-write on fresh state: `write_key` → re-reconcile → paper-duplicate check → write once.
-    - In-tool bounded retries (`src/tools/retry.py`).
-    - `CRASH_AT` slow point plus self-kill (`src/crash.py`).
-    - `/crash/run` attaches by ID, `/crash/kill` kills the process.
-    - Stubs in `src/stubs.py`; swapping in real modules happens only in `src/tools/deps.py`.
-  - Crash test `cc-emr-1`, `CRASH_AT=fetch_emr_state`, `kill_after_seconds: 5`:
-    - `load_queue` replayed (1 START line in total).
-    - `fetch_emr_state` re-ran once (2 START lines).
-    - Each `reconcile_entry`/`write_entry` ran once.
-    - Outcomes: E-001 WRITTEN, E-002 SKIPPED_DONE, E-003 FLAGGED_CONFLICT, E-004 WRITTEN.
-    - Attach returned 200.
-  - Verify: `make check` (37 passed). `CRASH_AT=fetch_emr_state make run`, then `curl -s -X POST localhost:8001/crash/run -H 'Content-Type: application/json' -d '{"id":"cc-emr-<n>","kill_after_seconds":5}'`. Restart with the same command, then re-issue.
-  - Left for T-07:
-    - Swap in `MockEmr` + `src.rules` + `RelateDowntimeLog` in `deps.py`, with an adapter `reconcile=lambda run_id, e, r: rules.reconcile(e, r, run_id)` (devin's argument order).
-    - Build records with `emr_mock.record_from_entry`.
-    - Delete `src/stubs.py`.
-  - Gotchas:
-    - The stubs are in-memory, so EMR writes do not survive a crash until T-07. That is fine for the L2 crash point, which comes before any write.
-    - `make run` sources `.env` *after* the command-line env, so don't put `CRASH_AT` in `.env` if you want to override it per run.
-    - The LLM may batch tool calls (it reconciled all 4 entries, then wrote all 4). That is allowed: each `write_entry` re-checks state.
-    - Live run used `gpt-4o-mini` directly. Token counts come in T-05/T-11, because the runner discards usage.
-
 ### T-03: ★ Synthetic fixtures + rules + mock EMR
 - Layer: L2   | Owner: devin   | Branch: devin/T-03-rules-emr   | Est: 1.5h   | Claimed: 12:38
 - Touches: src/fixtures.py, src/rules.py, src/emr_mock.py, tests/test_rules.py, tests/test_emr_mock.py
@@ -344,6 +315,35 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## Done
 
+### T-04: ★ Domain agent + tools + crash test with domain tools
+- Layer: L2   | Owner: cc   | Branch: cc/T-04-domain-agent   | Est: 1.5h   | Claimed: 12:31
+- Touches: src/agent.py, src/app.py, src/crash.py, src/tools/, src/stubs.py, dev-emr.cc.yaml, dev-emr.demo.yaml, test.http, Makefile (`run` stub line only), tests/test_tools_stub.py
+- Status: **Done.** PR #4 merged; tagged `l2-green` (ace4b22).
+- Handoff (cc):
+  - Works:
+    - One Agent with 4 tools under `DaprWorkflowAgentRunner`. App ID and Catalyst agent `emr-reconciler` (created).
+    - `write_entry` does check-then-write on fresh state: `write_key` → re-reconcile → paper-duplicate check → write once.
+    - In-tool bounded retries (`src/tools/retry.py`).
+    - `CRASH_AT` slow point plus self-kill (`src/crash.py`).
+    - `/crash/run` attaches by ID, `/crash/kill` kills the process.
+    - Stubs in `src/stubs.py`; swapping in real modules happens only in `src/tools/deps.py`.
+  - Crash test `cc-emr-1`, `CRASH_AT=fetch_emr_state`, `kill_after_seconds: 5`:
+    - `load_queue` replayed (1 START line in total).
+    - `fetch_emr_state` re-ran once (2 START lines).
+    - Each `reconcile_entry`/`write_entry` ran once.
+    - Outcomes: E-001 WRITTEN, E-002 SKIPPED_DONE, E-003 FLAGGED_CONFLICT, E-004 WRITTEN.
+    - Attach returned 200.
+  - Verify: `make check` (37 passed). `CRASH_AT=fetch_emr_state make run`, then `curl -s -X POST localhost:8001/crash/run -H 'Content-Type: application/json' -d '{"id":"cc-emr-<n>","kill_after_seconds":5}'`. Restart with the same command, then re-issue.
+  - Left for T-07:
+    - Swap in `MockEmr` + `src.rules` + `RelateDowntimeLog` in `deps.py`, with an adapter `reconcile=lambda run_id, e, r: rules.reconcile(e, r, run_id)` (devin's argument order).
+    - Build records with `emr_mock.record_from_entry`.
+    - Delete `src/stubs.py`.
+  - Gotchas:
+    - The stubs are in-memory, so EMR writes do not survive a crash until T-07. That is fine for the L2 crash point, which comes before any write.
+    - `make run` sources `.env` *after* the command-line env, so don't put `CRASH_AT` in `.env` if you want to override it per run.
+    - The LLM may batch tool calls (it reconciled all 4 entries, then wrote all 4). That is allowed: each `write_entry` re-checks state.
+    - Live run used `gpt-4o-mini` directly. Token counts come in T-05/T-11, because the runner discards usage.
+
 ### T-01: ★ L1 green: unchanged quickstart crash test + repo scaffold
 - Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h   | Claimed: 12:19
 - Touches: Makefile, .env.example, .gitignore, data/.gitkeep, pyproject.toml, uv.lock, tests/test_smoke.py
@@ -406,3 +406,4 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 _(git tags that demo correctly, with the command that demos them)_
 
 - `l1-green` (851a4da): unchanged quickstart crash test. `make l1-app`, then follow `make crash-test` with a fresh `cc-l1-<n>`.
+- `l2-green` (ace4b22): domain agent on stubs. `CRASH_AT=fetch_emr_state make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue.
