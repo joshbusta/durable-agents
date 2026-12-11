@@ -1,6 +1,7 @@
 # Make targets for the durable EMR downtime agent. See AGENTS.md "Definition of done".
 # Targets marked "not yet" are stubs: the named task replaces exactly its own stub line.
 SHELL := /bin/bash
+DEV_FILE ?= dev-emr.cc.yaml
 
 # Lint only our own code, never the unchanged quickstart files (main.py, crash_test.py).
 LINT_PATHS := $(wildcard src scripts tests)
@@ -23,9 +24,10 @@ l1-app: ## L1: run the unchanged quickstart crash app under Diagrid (reads .env)
 
 crash-test: ## Print the crash-test procedure
 	@echo "Crash test (cc only, needs Diagrid login). Use a fresh ID each time: cc-l1-<n> (L1) or cc-emr-<n> (L2+)."
-	@echo "  1. Terminal A: make l1-app            # L2+: the domain app target from T-04"
+	@echo "  1. Terminal A: make l1-app   (L1)   or   CRASH_AT=fetch_emr_state make run   (L2+, id cc-emr-<n>)"
 	@echo "  2. Terminal B: curl -s -X POST localhost:8001/crash/run -H 'Content-Type: application/json' \\"
 	@echo "       -d '{\"id\":\"cc-l1-1\",\"prompt\":\"Find a venue in Austin for a company gala\",\"kill_after_seconds\":8}'"
+	@echo "     L2+: -d '{\"id\":\"cc-emr-<n>\",\"kill_after_seconds\":5}'"
 	@echo "     The app kills itself inside the slow step (TOOL 2); B sees a connection reset."
 	@echo "  3. Terminal A: confirm the process is gone, then start it again with the same command."
 	@echo "  4. Watch A: the slow step re-runs once, the finished step's lines do NOT reappear, the run completes."
@@ -35,8 +37,8 @@ crash-test: ## Print the crash-test procedure
 verify-graph: ## Fail on duplicate nodes/edges in $$RELATE_PATH
 	@echo "verify-graph: no graph yet (T-06). OK."
 
-run: ## Run the domain app under Diagrid
-	@echo "not yet (T-04)"
+run: ## Run the domain app under Diagrid (DEV_FILE=dev-emr.cc.yaml; reads .env; CRASH_AT picks the crash point)
+	set -a; source .env; set +a; uv run diagrid dev run -f $(DEV_FILE) --approve
 
 llm-proxy: ## Run the mock/live LLM proxy + ledger
 	@echo "not yet (T-05)"

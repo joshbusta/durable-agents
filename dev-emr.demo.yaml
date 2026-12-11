@@ -1,0 +1,12 @@
+# The real demo (human only: port 8000, instance ID emr-42). Run with `make run DEV_FILE=dev-emr.demo.yaml`.
+version: 1
+common:
+  appLogDestination: console
+apps:
+  - appID: emr-reconciler
+    appDirPath: ./
+    command: ["python", "-m", "src.app"]
+    appPort: 8000
+    env:
+      APP_PORT: "8000"
+      AGENT_ID: "demo"

@@ -10,9 +10,9 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 
 | Component | Role | Status |
 |---|---|---|
-| CrewAI `Agent` + 4 `@tool`s | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [planned] |
-| `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [planned] (quickstart version works in `crash_test.py`) |
-| Diagrid Catalyst | Stores workflow history in the cloud (code, graph and EMR stay local) | [planned] |
+| CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on in-memory stubs (`src/stubs.py`); real EMR/graph in T-07 |
+| `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [built] `src/app.py`, app ID `emr-reconciler`; crash test green (`cc-emr-1`) |
+| Diagrid Catalyst | Stores workflow history in the cloud (code, graph and EMR stay local) | [built] project `durable-agents`, agents `venue-scout` (L1) and `emr-reconciler` |
 | Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [planned] |
 | Mock EMR (`src/emr_mock.py`, JSON file at `$EMR_PATH`) | The "external system" we write to. Mode switch `up` / `down` / `flaky` (flaky = first 2 calls fail, then succeed) | [planned] |
 | Rules (`src/rules.py`) | Pure functions: `reconcile()` and `check_before_write()`. No LLM, zero tokens | [planned] |
@@ -33,6 +33,7 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
   - The LLM activity calls `litellm.completion(model=<agent.llm as str>, messages, tools)` with **no `base_url`**. A `base_url` on a CrewAI `LLM` is ignored. To route through our proxy, set `OPENAI_BASE_URL` in the app's environment (the app copies `LLM_BASE_URL` into it).
   - Requests are OpenAI chat completions with **native `tools`**: a system prompt built from role, goal, backstory and task, then `user`, `assistant` (with `tool_calls`) and `tool` messages. Never ReAct text.
   - **Token usage is discarded.** `CallLlmOutput` holds only the message and `is_final`, so per-call tokens must come from our proxy ledger (T-05), not from workflow history.
+  - **Tool exceptions are never retried by Dapr.** `execute_tool_activity` catches them and returns `ToolResult.error`, so the activity completes and the LLM sees the error (costing an extra LLM turn). Only exceptions from the LLM activity hit the retry policy. So flaky-dependency retries live **inside the tool** (`src/tools/retry.py`: bounded, logged `>>> RETRY`). This is allowed because activities may be non-deterministic.
   - Tool names are the Python function `__name__`. Multiple tool calls in one LLM turn run **sequentially**, one activity each.
   - Default `max_iterations` is 25 (the agent's `max_iter`).
   - Built-in OpenTelemetry: spans such as `LLM.completion`, plus gRPC instrumentation, are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` (and optionally `OTEL_SERVICE_NAME`) is set. If not set, it is a no-op. This is a candidate path for Nasiko (Q1).
@@ -127,8 +128,9 @@ src/rules.py          # reconcile() and check_before_write(), pure
 src/emr_mock.py       # JSON-file mock EMR with up/down/flaky
 src/llm_ledger/       # OpenAI-compatible mock/passthrough proxy + JSONL ledger
 src/graph/            # relate connection, repo (MERGE-only), queries
-src/tools/            # @tool wrappers, one file per tool
-src/agent.py          # build_agent()
+src/tools/            # @tool wrappers, one file per tool (+ deps.py: the one place backends are wired; retry.py; _common.py)
+src/stubs.py          # TEMPORARY in-memory EMR/log/rules until T-07
+src/agent.py          # build_agent(), configure_llm_routing() (LLM_BASE_URL -> OPENAI_BASE_URL)
 src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py)
 src/app.py            # runner + /crash/run, /crash/kill (+ /approve, stretch)
 src/tracing.py        # Tracer interface (Noop / JSONL / Nasiko)
@@ -149,3 +151,4 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 - 2026-12-11: domain switched to EMR_DOWNTIME; verified runner facts (single Agent, no approval hook, hard-coded retry policy, no crash detection, so check-then-write) added to §3; mentor questions Q1–Q3; task board v1 (cc).
 - 2026-12-11: `src/contracts.py` added (T-02, devin): enums (incl. `CheckOutcome` for `check_before_write`), pydantic models, deterministic ID helpers, `EmrClient`/`DowntimeLog` Protocols, 4 tool signature stubs returning opaque-ID JSON (`TOOL_OUTPUT_MODELS`). Contracts are now frozen.
 - 2026-12-11: §3 runner internals (no base_url, usage discarded, native tools, sequential tool calls, built-in OTel) from reading diagrid 0.5.0 source (cc, T-04).
+- 2026-12-11: T-04 built the agent + tools on stubs; §3 adds that tool exceptions are never retried by Dapr, so retries happen inside tools (cc).
