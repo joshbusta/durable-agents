@@ -19,7 +19,7 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 | LLM proxy + ledger (`src/llm_ledger/`) | OpenAI-compatible endpoint. `LLM_MODE=mock`: scripted, deterministic, free. `live`: passes through to OpenAI. Writes one JSONL line per call that **actually executes**, so replayed calls never appear | [built] T-05: `make llm-proxy` on `$LLM_PROXY_PORT` (`POST /v1/chat/completions`, `POST /ledger/mark {label}`, `GET /health`); ledger `$LLM_LEDGER_PATH` lines `{seq, ts, mode, model, prompt_tokens, completion_tokens, segment}`; mock plan load_queue → fetch_emr_state → reconcile_entry ×N → write_entry ×N → summary (native `tool_calls`, `MOCK_CALLS_PER_TURN`); needs crash test by cc |
 | Nasiko | Traces, per-step tokens, before/after comparison (integration path: §4 Q1) | [planned] |
 | Baseline + token report scripts | Same scenario without Diagrid, restarted from zero, for the durable-vs-naive comparison | [built] T-10: `make baseline RUN_ID=…` (`scripts/baseline_run.py`: the runner's own `call_llm_activity`/`execute_tool_activity` in a plain loop, no Dapr, segments `baseline:run1` killed at `CRASH_AT` → `baseline:run2` from zero); `make token-report` (`scripts/token_report.py`) over `src.llm_ledger.report.summarize`; needs crash test by cc |
-| Worker HTTP API (`src/worker_api.py`, mounted in `src/app.py`) | Every demo action and read model as an endpoint on the worker (§5b) | [planned, L2: T-17] |
+| Worker HTTP API (`src/worker_api.py`, mounted in `src/app.py`) | Every demo action and read model as an endpoint on the worker (§5b) | [built] T-17 (PR #12). Live: 233/233 polls OK during a crash run |
 | Dashboard (`scripts/dashboard.py`, `src/dashboard/`) | Separate process on `$CHAOS_PORT`, HTTP only. Chaos buttons, run status, tokens durable vs naive, provenance table; shows "worker down" when the worker is unreachable | [planned, L6: T-15] |
 | Supervisor (`scripts/supervisor.py`) | Optional, always-alive process on `$SUPERVISOR_PORT`. Starts/restarts the worker, and owns the actions that must happen while the worker is down (adding a late paper entry) | [planned, L6: T-18, optional] |
 
@@ -39,7 +39,7 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
   - Tool names are the Python function `__name__`. Multiple tool calls in one LLM turn run **sequentially**, one activity each.
   - Default `max_iterations` is 25 (the agent's `max_iter`).
   - Built-in OpenTelemetry: spans such as `LLM.completion`, plus gRPC instrumentation, are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` (and optionally `OTEL_SERVICE_NAME`) is set. If not set, it is a no-op. This is a candidate path for Nasiko (Q1).
-- Relate: one writer per `.rl` file; connections are bound to one thread (open one per tool call); each `execute()` is durable once it returns. Use `MERGE` on stable IDs only and set changing fields with `SET`.
+- Relate: one writer per `.rl` file; connections are bound to one thread (open one per tool call); each `execute()` is durable once it returns. A second connection fails at once with `storage locked`, **even from the same process**, so `src/graph/conn.connect()` holds a process-wide lock (T-17): endpoint reads queue behind tool writes. Use `MERGE` on stable IDs only and set changing fields with `SET`.
 
 ## 4. Open questions (resolve with mentors, then move to section 3)
 
@@ -70,7 +70,7 @@ The L5 stand-out scenario: `CRASH_AT=write_entry:E-004`. The agent has already d
 
 In the demo, E-004P is added from the dashboard. Because the worker is down at that moment, the request goes to the supervisor's `POST /paper-entries` (T-18). Without the supervisor, the fallback is the T-12 CLI script.
 
-## 5b. Worker HTTP API [planned, T-17]
+## 5b. Worker HTTP API [built, T-17]
 
 Every demo action and every read the dashboard needs is an HTTP endpoint on the worker (`$APP_PORT`). The dashboard and scripts call these endpoints. They never open the `.rl`, EMR or ledger files themselves, because Relate allows one writer per file and the worker is that writer. An endpoint whose backing task has not landed returns **501** (never 404), so the dashboard can grey out its button. Responses carry opaque IDs and statuses only (§6b).
 
@@ -79,10 +79,10 @@ Every demo action and every read the dashboard needs is an HTTP endpoint on the 
 | `GET /health` | — | `{agent_id, pid}`. The dashboard treats a failure or a >1s response as "worker down" | T-17 |
 | `POST /crash/run` | `{id, kill_after_seconds?}` | Starts the run, or attaches to the existing one by ID (200 = result, 202 = still running) | T-04 (built) |
 | `POST /crash/kill` | — | `os._exit(1)` | T-04 (built) |
-| `GET /runs/{id}` | — | `{id, status, steps: [{step, status}], tool_log: [last 20 ">>> TOOL" lines]}`. Status comes from `DaprWorkflowClient` | T-17 |
-| `GET /emr/mode`, `POST /emr/mode` | `{mode: up\|down\|flaky}` | `{mode}`. Reads/writes T-03's mode file `<dir of EMR_PATH>/emr_mode.<AGENT_ID>` | T-17 |
+| `GET /runs/{id}` | — | `{id, status, steps: [{step, status}], tool_log: [last 20 ">>> TOOL" lines]}`. `status` is the `DaprWorkflowClient` runtime status name, `NOT_FOUND` or `UNKNOWN`. `steps` (from the graph): `load_queue`, `fetch_emr_state`, `reconcile_entry:E-n` (decision), `write_entry:E-n` (outcome). `tool_log` holds only lines this process printed, so after a restart replayed tools never appear | T-17 |
+| `GET /emr/mode`, `POST /emr/mode` | `{mode: up\|down\|flaky}` | `{mode}`. Reads/writes T-03's mode file `<dir of EMR_PATH>/emr_mode.<AGENT_ID>`. Switching to `flaky` re-arms its 2 failures | T-17 |
 | `POST /paper-entries` | `{entry_id}`, only IDs in `fixtures.LATE_ENTRIES` (synthetic, no free text) | `{entry_id, added: bool}`. Idempotent MERGE via `paper_entries.add_late_entry` | T-17 (on Relate via `paper_entries.add_late_entry`, built in T-12) |
-| `GET /provenance` | `?run_id=` | Rows of the §6 provenance query | T-17 (`src.graph.queries.provenance`) |
+| `GET /provenance` | `?run_id=` | `{run_id, rows}`: rows of the §6 provenance query | T-17 (`src.graph.queries.provenance`) |
 | `GET /tokens` | `?run_id=` | `{durable: {...}, naive: {...}}`, each `{calls, prompt_tokens, completion_tokens, usd, replayed, rerun}`. Reads `$LLM_LEDGER_PATH` (and the baseline segments) read-only via `src.llm_ledger.report.summarize(ledger_path, app_log_path, baseline_log_path, run_id)` (built, T-10; `saved` is null until both sides exist) | 501 until T-10 + T-11 |
 | `POST /approve` | `{write_key, approver}` | Approval recorded | 501 until T-14 |
 
