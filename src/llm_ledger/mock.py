@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Any
 
-RUN_ID_RE = re.compile(r"\b(?:(?:cc|devin)-emr-\d+|emr-42)\b")
+RUN_ID_RE = re.compile(r"\b(?:(?:cc|devin|nasiko)-emr-\d+|emr-42)\b")
 MAX_ATTEMPTS = 3
 
 Step = tuple[str, str | None]  # (tool name, entry_id or None)
@@ -30,7 +30,7 @@ def find_run_id(messages: list[dict[str, Any]]) -> str:
                 found = RUN_ID_RE.search(m["content"])
                 if found:
                     return found.group(0)
-    raise ValueError("no run_id (cc-emr-<n>, devin-emr-<n> or emr-42) in the system/user messages")
+    raise ValueError("no run_id (cc-emr-<n>, devin-emr-<n>, nasiko-emr-<n> or emr-42) in the system/user messages")
 
 
 def _step(name: str, args: dict[str, Any]) -> Step:

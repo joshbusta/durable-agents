@@ -51,13 +51,15 @@ def test_id_helpers_reject_ambiguous_parts(bad):
         c.step_id(bad, "load_queue")
 
 
-@pytest.mark.parametrize("ok", ["cc-emr-1", "devin-emr-12", "emr-42"])
+@pytest.mark.parametrize("ok", ["cc-emr-1", "devin-emr-12", "nasiko-emr-3", "emr-42"])
 def test_validate_run_id_accepts(ok):
     assert c.validate_run_id(ok) == ok
 
 
 @pytest.mark.parametrize(
-    "bad", ["", "emr-43", "emr-", "cc-emr-", "devin-emr-x", "human-emr-1", "cc-emr-1 ", "cc-emr-1\n", "xcc-emr-1", None]
+    "bad",
+    ["", "emr-43", "emr-", "cc-emr-", "devin-emr-x", "human-emr-1", "cc-emr-1 ", "cc-emr-1\n", "xcc-emr-1", "nasiko-emr-",
+     "nasiko-emr-x", "nasiko-emr-1-x", "xnasiko-emr-1", None]
 )
 def test_validate_run_id_rejects(bad):
     with pytest.raises(ValueError):
@@ -240,3 +242,9 @@ def test_naive_boot_id_rejects_bad_parts(attempt, child):
 
     with pytest.raises(ValueError):
         naive_boot_id(attempt, child)
+
+
+def test_find_run_id_finds_nasiko_run_ids():
+    """T-25: the ledger attributes Nasiko container runs (and the proxy finds their traceparent) by this."""
+    msgs = [{"role": "system", "content": "You reconcile."}, {"role": "user", "content": "Reconcile run nasiko-emr-7 now."}]
+    assert c.find_run_id(msgs) == "nasiko-emr-7"

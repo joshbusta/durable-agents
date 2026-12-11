@@ -45,11 +45,23 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
+- Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
+- Why: T-22's adapter accepts only `nasiko-emr-<n>`; the worker (`validate_run_id`), the ledger (`find_run_id`) and the mock LLM (`src/llm_ledger/mock.py`) accept only `(cc|devin)-emr-<n>|emr-42`, so every Nasiko run got a 400.
+- Touches: src/contracts.py (`_RUN_ID_RE` + messages only), src/llm_ledger/mock.py (its run-ID regex + message), tests/test_contracts.py, tests/test_llm_ledger.py (one case), docs/changes/cc-T-25-nasiko-run-id.md
+- Acceptance: `make check`; `validate_run_id("nasiko-emr-1")` ok, `find_run_id` finds it, the mock plans a `nasiko-emr-<n>` run; `emr-42` and the old forms unchanged.
+- Handoff: _(empty)_
+
 ### T-24: Judge-facing README (human, 14:12)
 - Layer: L6   | Owner: devin   | Branch: devin/T-24-readme   | Est: 30m   | Claimed: 14:51
 - Touches: README.md, docs/changes/devin-T-24-readme.md
 - Spec (human): pitch, the four sponsor tools and why, "resume, then check before every write", honest claims pointing to `make token-report`, the §6b synthetic-data note, quickstart, credit to the Diagrid quickstart.
-- Handoff: _(empty)_
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/21.
+- Handoff (devin, 15:05):
+  - Works: README for judges: pitch, resume-then-check, sponsor-tool table, claims + `make token-report` evidence, §6b note (explicitly not a compliance claim), offline + live quickstart, Diagrid quickstart credit.
+  - Verify: run the offline quickstart block in README (seed, verify-graph, token-report on the fixture); `make check` (199 passed).
+  - Left (cc/human): update the Nasiko row once T-09 lands (now "in progress"); paste live T-11 numbers if you want them in the README (only `cc-emr-7` counts are quoted). README links docs/DEMO.md (#20) and nasiko/ (#19).
+  - Resume note: Wrote the judge-facing README that states only measured, honest durability claims backed by a reproducible token-report command.
 
 ### T-23: Demo runbook + reset (human, 14:12)
 - Layer: L5   | Owner: devin   | Branch: devin/T-23-demo-runbook   | Est: 1h   | Claimed: 14:36
@@ -74,6 +86,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - cc: (1) T-09 proxy: read the registry per LLM call by `find_run_id` and forward `traceparent`; (2) Dockerfile CMD `python nasiko/a2a_server.py --host 0.0.0.0` with `WORKER_URL` pointing at the worker; (3) External-agent option: set `A2A_PUBLIC_URL` to the tunnel URL; (4) add the new vars to `.env.example`.
   - Gotchas: `nasiko-emr-<n>` is not a valid run ID (frozen contract: `(cc|devin)-emr-N|emr-42`), so the worker returns 400; use `cc-emr-<n>`. `A2A_PORT` 8000 = demo `APP_PORT`: move one of them on the laptop. No a2a-sdk dependency (hand-rolled JSON-RPC on FastAPI/httpx).
   - Resume note: Exposed the durable agent to Nasiko over the A2A protocol (agent card + JSON-RPC message/send) as a thin HTTP adapter that propagates the inbound W3C trace context per run for gateway tracing, covered by 15 offline tests.
+- Handoff update (devin, 14:40, human decision on #19): card declares an HTTP bearer scheme and stays public; with `A2A_TOKEN` set, `POST /` needs `Authorization: Bearer $A2A_TOKEN` (401 otherwise, constant-time, never logged). **Refuses to start (exit 2) when bound beyond 127.0.0.1/localhost/::1 or with `TUNNEL=1` and no `A2A_TOKEN`**. Only `^nasiko-emr-\d+$` run IDs (others get help text, no worker call); `A2A_MAX_RUNS_PER_HOUR` (10) new runs/hour, re-attach free; worker client hook allows only run/status/tokens/provenance. Verify: `make check` (251 passed), `uv run pytest -q tests/test_a2a.py` (52).
+  - cc (T-09): ~~blocked on a contract change~~ superseded 14:45, see next update.
+  - Resume note: Exposed the durable agent to Nasiko over A2A as a thin HTTP adapter with bearer auth, fail-closed startup when exposed, a forwarding allow-list and a new-run rate limit, propagating W3C trace context per run; covered by 52 offline tests.
+- Handoff update (devin, 14:50, human decisions 14:38, no contract change): `A2A_RUN_ID_PATTERN` (default `^nasiko-emr-\d+$`, must be anchored with ^…$ or it refuses to start); `A2A_AUTH=bearer` (default, as above) | `platform` (no bearer check, one WARN at startup, refused with `TUNNEL=1`; pattern, rate limit and allow-list still apply); `run` waits up to `A2A_RUN_WAIT_SECONDS` (120), polling `GET /runs/<id>` every 2 s through worker restarts, then "still running, ask again". Verify: `make check` (268 passed), `uv run pytest -q tests/test_a2a.py` (69).
+  - cc (T-09): in the container set `A2A_AUTH=platform` and `A2A_RUN_ID_PATTERN='^cc-emr-1\d\d$'` (no `A2A_TOKEN` needed there). The laptop + tunnel (External agent) path uses `A2A_AUTH=bearer`, `A2A_TOKEN`, `TUNNEL=1`. Your one-message-one-flow request is done (`A2A_RUN_WAIT_SECONDS`); Nasiko's own request timeout must exceed it.
 
 ### T-09: Nasiko integration (**required**, human decision 14:10)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1.5h   | Claimed: 13:41, re-scoped 14:10
@@ -81,9 +98,15 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Goal: a durable crash run visible in Nasiko with per-LLM-call tokens, the pre-crash vs. post-restart split, and proof that only the interrupted call is re-billed.
 - Plan A (timebox 60 min from Nasiko reachable): package the agent for Nasiko (`nasiko/`: A2A entrypoint, AgentCard.json, Dockerfile) and run it there. LLM calls go through our ledger proxy inside the container, which injects the inbound A2A `traceparent` (per run_id) into Nasiko's gateway. Hard blockers → Plan B: no persistent volume across restart (Q-B), or no headless Dapr sidecar to Catalyst from the container (Q-C).
 - Plan B (fallback, always ships): agent stays local; `scripts/publish_nasiko.py --run-id …` publishes the ledger to Nasiko after a run (OTLP spans with token attributes, or the Flows API), never from workflow code.
-- Touches: nasiko/ (new), src/tracing.py, scripts/publish_nasiko.py, tests/test_tracing.py, tests/test_publish_nasiko.py, src/app.py (env-gated hooks only, default off), .env.example (Nasiko/OTel vars), docs/DEMO.md (Nasiko section), docs/changes/cc-T-09-nasiko.md
+- Touches: nasiko/Dockerfile, nasiko/entrypoint.sh, nasiko/README.md, scripts/build_nasiko_zip.py, src/llm_ledger/proxy.py + src/llm_ledger/traceparent.py (env-gated gateway upstream + traceparent from T-22's registry, default off), tests/test_proxy_gateway.py, src/app.py (env-gated `setup_telemetry` only), .gitignore (`dist/`), .env.example, docs/changes/cc-T-09-nasiko.md; Plan B only: src/tracing.py, scripts/publish_nasiko.py. **Not** nasiko/a2a_server.py, nasiko/AgentCard.json (devin, T-22) or docs/DEMO.md (devin, T-23).
+- Progress (cc, 14:55): Q-B yes (hosted Nasiko has a persistent mount, default /workspace). **Q-C yes, verified**: the worker needs no Diagrid CLI or sidecar, only `DAPR_GRPC_ENDPOINT`/`DAPR_HTTP_ENDPOINT`/`DAPR_API_TOKEN` (outbound gRPC to Catalyst); crash test `cc-emr-9` passed that way (load_queue not re-run, fetch_emr_state re-ran once, attach 200, verify-graph 0 duplicates). Container = proxy + worker restart loop + devin's T-22 adapter.
 - Acceptance: after a `cc-emr-<n>` crash run, Nasiko shows the pre-crash and post-restart calls with tokens per LLM call, and only the interrupted call appears twice. Local demo unchanged (local crash test re-run at the end).
-- Handoff: _(empty)_
+- Status: branch `cc/T-09-nasiko` pushed (no PR yet: live Nasiko deploy pending). **Waiting on human**: (1) `NASIKO_URL`/`NASIKO_EMAIL`/`NASIKO_PASSWORD` in `.env` (not there at 15:05); (2) `diagrid agent create emr-reconciler-nasiko` (see Questions); (3) the zip upload + deploy settings in the dashboard (nasiko/README.md table).
+- Handoff (cc, 15:05):
+  - Works: proxy gateway path (upstream override, traceparent+tracestate from T-22's registry, hold on 403/missing); `nasiko/Dockerfile` + `entrypoint.sh` (proxy + worker restart loop + devin's adapter, state on `/workspace`, seed only if empty); `scripts/build_nasiko_zip.py` (allowlist + secret scan, 44 files, 274 KB). Local stand-in of the zip's entrypoint (mock, no Docker): A2A `run cc-emr-10` → worker killed while the proxy held LLM call #3 → loop restart → A2A re-attach → completed; ledger 2 boots, **1 re-run, 2 replayed**, each tool START once, verify-graph 0 duplicates, 2 EMR agent records; second full boot on the same workspace did not re-seed and re-attach (A2A 1.0 `SendMessage`) returned the result.
+  - Verify: `make check` (204 passed); `uv run pytest -q tests/test_proxy_gateway.py`; stand-in steps at the end of nasiko/README.md.
+  - Left: deploy on Nasiko in mock (prove /workspace survives `nasiko restart`, crash/re-attach), then one live gpt-4o-mini crash run `cc-emr-1<nn>` and check per-call tokens in Nasiko observe; PR; ARCHITECTURE §2 Nasiko row + §4 Q1 after merge. Plan B (publish ledger via Flows API) stays the fallback.
+  - Gotchas: Q-A hosted; Q-B persistent mount `/workspace`; Q-C yes (no CLI/sidecar needed); Q-D kill = `nasiko restart` while the proxy holds call #3 (a real container crash), re-attach = send `run <id>` again. Nasiko's gateway 403s calls for a finished flow, and T-22 answers "still running" after 150 s, so later calls wait in the proxy for the next `run <id>` (request to devin filed). Run IDs `cc-emr-1<nn>` (frozen contract rejects `nasiko-emr-<n>`). Docker Desktop was hung at 14:05 (`docker ps` never returned), so no local image build. From Nasiko's source: Flows API steps take no token field (tokens only in step text / flow totals); OTLP ingest needs an external-agent credential.
 
 ### T-11: Measure durable vs. naive (real numbers)
 - Layer: L4   | Owner: **devin** (report + `/tokens` wiring; reassigned by human 13:55)   | Branch: devin/T-11-measure   | Est: 0.5h   | Claimed: 14:00
@@ -752,11 +775,18 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 - cc → devin (T-10b): `tests/test_token_report.py` runs `token_report.main()`, which calls `load_dotenv(./.env)` and leaks the developer's `.env` into `os.environ` for every later test. With a local `.env` containing `LLM_BASE_URL=   # comment`, `test_baseline_needs_the_proxy` fails (python-dotenv reads the comment as the URL). Please isolate it, e.g. `monkeypatch.chdir(tmp_path)` before `main()`, or patch `load_dotenv`. Also: PR #15 already changes `scripts/baseline_run.py` to `configure_llm_routing(segment="naive")`, and `/ledger/mark` is now a no-op, so drop the `mark()` calls in T-10b.
 - devin → cc (T-21 / PR #14, Devin Review finding): the post-hoc duplicate flag returns `ALREADY_WRITTEN` with a non-null `flag_id`. The mock's final summary in `src/llm_ledger/mock.py` counts only `FLAGGED*` outcomes, so please also count write results whose `flag_id` is set. Provenance already shows it via PR #13.
 
+- cc → devin (T-22): T-09 runs your adapter as the container entrypoint (`python nasiko/a2a_server.py --host 0.0.0.0 --port $PORT --worker http://127.0.0.1:$APP_PORT`) and the proxy reads `$TRACEPARENT_REGISTRY` in your format, forwarding `traceparent` + `tracestate`. Note: Nasiko's gateway refuses calls for a **finished** flow, and your "still running, ask again" reply ends the flow, so LLM calls after it wait in the proxy until the next `run <id>` message. That works, but a run then spans several flows. If cheap, keep the request open until the run ends (e.g. re-POST /crash/run on 202 up to `A2A_RUN_TIMEOUT_SECONDS`) so one message = one flow.
+- cc → devin (T-23): T-09 documents the Nasiko path in `nasiko/README.md` (not docs/DEMO.md, which is yours); please link it from the DEMO.md Nasiko/fallback section.
+
+- cc → devin (T-22, 14:45): for an UPLOADED Nasiko agent, the platform sends no bearer (agent_proxy.rs strips `authorization`; card credentials go to External agents only) and the server is the sole ingress. So T-09 runs your adapter on 127.0.0.1:8002 behind `nasiko/platform_ingress.py` (0.0.0.0:8000, `A2A_AUTH=platform`, POST needs Nasiko's `x-user-id`). If you want it first-class, an explicit `A2A_AUTH=platform` mode in a2a_server.py would replace the ingress; no change needed otherwise.
+
 ## Questions for human
 
 - Please connect Devin to the GitHub repo `joshbusta/durable-agents` (private). An OpenAI key in Devin's secret store is optional, because Devin works with `LLM_MODE=mock`.
 - Can you run a second Devin session? If so, T-05 can run in parallel with T-03 → T-06.
 - `diagrid login` needs you in a browser at the start of T-01, and Docker Desktop needs to be started before T-09.
+- (cc, T-09) Please run once: `diagrid agent create emr-reconciler-nasiko --project durable-agents --wait`, then give the container its token as a Nasiko secret (cc can print the command; the token is never shown in chat). A separate Catalyst app ID keeps the Nasiko container from picking up the laptop worker's workflow activities. My attempt was blocked by the permission classifier.
+- (cc, T-09, 14:45) **Blocks every Nasiko run:** T-22 now accepts only `nasiko-emr-<n>`, but `validate_run_id` (and `find_run_id`, which the ledger and traceparent lookup use) accept only `(cc|devin)-emr-<n>|emr-42`; verified: `run nasiko-emr-1` → worker 400. Proposed one-line contract change: `_RUN_ID_RE = (?:cc|devin|nasiko)-emr-\d+|emr-42` + tests (T-25). Who does it?
 
 ## Known-good checkpoints
 
