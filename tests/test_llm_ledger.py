@@ -386,3 +386,13 @@ def test_caller_base_url_and_boot_id(monkeypatch):
     assert caller.caller_base_url("http://localhost:8011", "naive", pid=7, boot="b").endswith("/c/naive/cc/7/b/v1")
     with pytest.raises(ValueError):
         caller.caller_base_url("http://x", "baseline")
+
+
+def test_mock_plans_a_nasiko_run():
+    """T-25: the scripted mock LLM must recognise nasiko-emr-<n> (the Nasiko container's run IDs)."""
+    from src.llm_ledger.mock import find_run_id as mock_run_id
+
+    assert mock_run_id([{"role": "user", "content": task_description("nasiko-emr-2")}]) == "nasiko-emr-2"
+    turn = mock.next_turn([{"role": "user", "content": task_description("nasiko-emr-2")}], 1)
+    assert turn["tool_calls"][0]["function"]["name"] == "load_queue"
+    assert "nasiko-emr-2" in turn["tool_calls"][0]["function"]["arguments"]
