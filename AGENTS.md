@@ -37,7 +37,9 @@ Devin **cannot** see untracked files, the human's local Docker, or the human's D
 3. **One task, one branch.** Branch names are `cc/T-XX-short-name` or `devin/T-XX-short-name`. Never commit to another agent's branch.
 4. **Respect file ownership.** Do not edit files listed under "Touches" for a task another agent has in progress. If you need a change there, add a line under **Requests** in `TASKS.md` and work around it, for example with an interface stub in your own files.
 5. **Direct-to-main exceptions.** Only `docs/TASKS.md` and `docs/ARCHITECTURE.md` may be pushed straight to `main`, and only in small commits. Everything else goes through a PR or branch that the human merges.
-6. **Contracts are shared and frozen.** Shared data shapes and tool signatures live in `src/contracts.py`. Changing them is its own task. Announce it in the `ARCHITECTURE.md` changelog in the same PR.
+   - **PR branches never edit `docs/ARCHITECTURE.md` or `docs/TASKS.md`.** These are the files every agent writes, so editing them on a branch causes merge conflicts.
+   - Update ARCHITECTURE on `main` instead, right after the human merges your PR: `git pull --rebase origin main`, edit, then push one small commit `arch: T-XX <what>`. If something must be described before its code merges, mark it **[in progress]**.
+6. **Contracts are shared and frozen.** Shared data shapes and tool signatures live in `src/contracts.py`. Changing them is its own task. Announce it in that PR's changelog file (rule 10).
 7. **Hand off in writing.** When you finish, stop, or get blocked, write a handoff note on the task in `TASKS.md` covering:
    - what works
    - the exact command that verifies it
@@ -48,6 +50,10 @@ Devin **cannot** see untracked files, the human's local Docker, or the human's D
    Never leave a task In Progress without a note.
 8. **Small and boring.** Keep PRs small. Do not refactor or reformat code you were not asked to touch, and do not rename shared files. Do not "improve" another agent's merged work without a task for it.
 9. **When unsure, ask in `TASKS.md`** under **Questions for human** and pick other work. Do not guess on anything that changes the architecture.
+10. **Changelog: one new file per PR, never a shared list.**
+    - When a PR changes behavior, interfaces or file layout, it adds `docs/changes/<branch name with / replaced by ->.md`, for example `docs/changes/cc-T-07-phase2.md`.
+    - The file holds one or more lines in the form `- YYYY-MM-DD: T-XX <what changed and why it matters to others> (<agent-id>)`.
+    - Branch names are unique, so these files never collide. Never edit another PR's file, and never append to a shared changelog.
 
 ## Runtime isolation (so parallel runs never collide)
 
@@ -90,7 +96,7 @@ Devin **cannot** see untracked files, the human's local Docker, or the human's D
 1. `make check` passes (lint + unit tests). Tests must run offline with `LLM_MODE=mock`.
 2. If the task touches runtime code, the crash test still passes: start run → kill during the slow step → restart with the same ID → finished steps replay (their log lines do not reappear), the interrupted step re-runs once, and the run completes. Only `cc` can run this against Diagrid; Devin marks the task "needs crash test by cc".
 3. The graph has no duplicates after the crash test (`make verify-graph`).
-4. `docs/ARCHITECTURE.md` is updated if behavior, interfaces or file layout changed.
+4. If behavior, interfaces or file layout changed: the PR adds its `docs/changes/` file (rule 10), and `docs/ARCHITECTURE.md` is updated on `main` right after the merge (rule 5).
 5. The handoff note is written in `docs/TASKS.md`.
 
 ## Resume bullets (local only)

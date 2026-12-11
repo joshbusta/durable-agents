@@ -1,0 +1,1 @@
+- 2026-12-11: T-19 changelog moved out of ARCHITECTURE.md into one file per PR under `docs/changes/`; PR branches no longer edit ARCHITECTURE.md or TASKS.md (AGENTS.md rules 5 and 10) (cc).

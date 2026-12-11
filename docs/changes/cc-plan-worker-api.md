@@ -1,0 +1,1 @@
+- 2026-12-11: §5b worker HTTP API (every demo action is an endpoint; 501 until backed); dashboard (T-15, replaces the chaos panel) and optional supervisor (T-18) components; layout updated (cc).

@@ -1,6 +1,6 @@
 # Architecture: Durable EMR Downtime Reconciliation Agent
 
-This is the living description of how the system works **right now** and where it is heading. Update it in the same PR as any change to behavior, interfaces or layout, and add a changelog line at the bottom. Mark each item **[built]**, **[in progress]** or **[planned]**.
+This is the living description of how the system works **right now** and where it is heading. Update it **on `main`, right after** the PR that changes behavior, interfaces or layout is merged (AGENTS.md rule 5). PR branches never edit this file. The changelog lives in `docs/changes/`, one file per PR (rule 10). Mark each item **[built]**, **[in progress]** or **[planned]**.
 
 ## 1. One-paragraph summary
 
@@ -142,6 +142,7 @@ Workflow history is stored in Diagrid Catalyst (cloud), so tool inputs and outpu
 ```
 AGENTS.md  CLAUDE.md  .env.example  Makefile
 docs/ARCHITECTURE.md  docs/TASKS.md  docs/DEMO.md
+docs/changes/         # changelog, one file per PR (AGENTS.md rule 10)
 main.py  crash_test.py  dev-crash-test.yaml   # unchanged quickstart, kept as the L1 regression reference
 dev-emr.cc.yaml  dev-emr.demo.yaml            # appID emr-reconciler
 src/contracts.py      # shared pydantic models, enums, ID helpers, Protocols, tool signatures (frozen)
@@ -172,13 +173,4 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 
 ## Changelog
 
-- 2026-12-11: initial architecture from the hackathon brief and the review of the Diagrid package.
-- 2026-12-11: domain switched to EMR_DOWNTIME; verified runner facts (single Agent, no approval hook, hard-coded retry policy, no crash detection, so check-then-write) added to §3; mentor questions Q1–Q3; task board v1 (cc).
-- 2026-12-11: `src/contracts.py` added (T-02, devin): enums (incl. `CheckOutcome` for `check_before_write`), pydantic models, deterministic ID helpers, `EmrClient`/`DowntimeLog` Protocols, 4 tool signature stubs returning opaque-ID JSON (`TOOL_OUTPUT_MODELS`). Contracts are now frozen.
-- 2026-12-11: §5b worker HTTP API (every demo action is an endpoint; 501 until backed); dashboard (T-15, replaces the chaos panel) and optional supervisor (T-18) components; layout updated (cc).
-- 2026-12-11: §3 runner internals (no base_url, usage discarded, native tools, sequential tool calls, built-in OTel) from reading diagrid 0.5.0 source (cc, T-04).
-- 2026-12-11: T-04 built the agent + tools on stubs; §3 adds that tool exceptions are never retried by Dapr, so retries happen inside tools (cc).
-- 2026-12-11: T-03 (devin): `src/fixtures.py`, `src/rules.py`, `src/emr_mock.py`. `rules.reconcile(entry, emr_records, run_id)` takes `run_id` because `ReconcileResult` needs `run_id`/`decision_id`. Rule IDs `R1_ALREADY_IN_EMR` / `R2_DISCONTINUED_IN_EMR` / `R3_DOSE_MISMATCH_IN_EMR` / `R4_NOT_IN_EMR`. `MockEmr` seeds itself from `fixtures.EMR_RECORDS` when `$EMR_PATH` is missing; agent-written record IDs are `EMR-<write_key>` (`emr_mock.record_from_entry`).
-- 2026-12-11: T-06 (devin): `src/graph/` + `scripts/seed_graph.py` / `verify_graph.py`; adds `relate-db==1.6.0`. `DowntimeEntry` patient/encounter come from `(Patient)-[:HAS_ENCOUNTER]->(Encounter)<-[:FOR_ENCOUNTER]-(DowntimeEntry)`. `list_queue` returns non-late entries only; late ones are added with `repo.upsert_entry` (for T-12) and seen only by `find_matching`. `EmrWrite` also stores `outcome` and `flag_id`; status maps WRITTEN/ALREADY_WRITTEN→DONE, FLAGGED_*→FLAGGED, SKIPPED_DONE→SKIPPED. `Flag.status` is set to OPEN only on create. Provenance query takes an optional `$run_id` filter.
-- 2026-12-11: T-07 phase 1: tools run on the real JSON `MockEmr` (EMR writes now survive crashes), `src.rules` and `src.fixtures`; agent record IDs are `EMR-<write_key>`. The prompt now requires `write_entry` for every entry, because the LLM had skipped it for DONE_ON_PAPER (cc).
-- 2026-12-11: T-12 (devin): `paper_entries.add_late_entry(entry_id, path=None) -> bool` (ValueError for IDs outside `fixtures.LATE_ENTRIES`). `scripts/inject_paper_duplicate.py [ENTRY_ID]` exits 2 if anything answers on `localhost:$APP_PORT` (default 8000).
+One file per PR in [`docs/changes/`](changes/) (AGENTS.md rule 10). Read them all, sorted by date: `cat docs/changes/*-*.md | sort`.

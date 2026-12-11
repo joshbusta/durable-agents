@@ -1,0 +1,1 @@
+- 2026-12-11: T-07 phase 1: tools run on the real JSON `MockEmr` (EMR writes now survive crashes), `src.rules` and `src.fixtures`; agent record IDs are `EMR-<write_key>`. The prompt now requires `write_entry` for every entry, because the LLM had skipped it for DONE_ON_PAPER (cc).

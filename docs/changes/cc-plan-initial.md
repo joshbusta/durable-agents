@@ -1,0 +1,2 @@
+- 2026-12-11: initial architecture from the hackathon brief and the review of the Diagrid package.
+- 2026-12-11: domain switched to EMR_DOWNTIME; verified runner facts (single Agent, no approval hook, hard-coded retry policy, no crash detection, so check-then-write) added to §3; mentor questions Q1–Q3; task board v1 (cc).
