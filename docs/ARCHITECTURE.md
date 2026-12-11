@@ -151,7 +151,7 @@ Workflow history is stored in Diagrid Catalyst (cloud), so tool inputs and outpu
 
 ```
 AGENTS.md  CLAUDE.md  .env.example  Makefile
-docs/ARCHITECTURE.md  docs/TASKS.md  docs/DEMO.md
+docs/ARCHITECTURE.md  docs/TASKS.md  docs/DEMO.md  docs/PITCH.md
 docs/changes/         # changelog, one file per PR (AGENTS.md rule 10)
 main.py  crash_test.py  dev-crash-test.yaml   # unchanged quickstart, kept as the L1 regression reference
 dev-emr.cc.yaml  dev-emr.demo.yaml            # appID emr-reconciler
