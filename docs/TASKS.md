@@ -322,9 +322,15 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
     - Tokens durable vs naive (`GET /tokens`): calls, tokens, $, replayed vs re-run. Shows "pending" on 501. Uses AGENTS.md's wording ("no completed step is re-billed; only the interrupted step re-runs").
     - Provenance table (`GET /provenance`): write_key, status, entry, entry source, decision, rule, approved_by.
   - **Worker down:** when `GET /health` fails or takes longer than 1s, show a red "worker down" banner. Disable the buttons that need the worker. Keep the last-known panels, marked stale with the time of the last good read. Show the supervisor's worker state if it is reachable. Return to normal by itself when `/health` answers again.
+  - **Worker "EKG" (a fun nod to the healthcare angle):** a small heart-monitor strip in the header, showing the worker's liveness as a heartbeat.
+    - While `/health` answers, a green trace scrolls with a regular beat.
+    - When the worker is down, the trace goes flat, the label reads "worker down", and the strip turns red. When `/health` answers again, the beat resumes.
+    - It is driven only by the same `/health` poll as the banner, with no new endpoint. Plain canvas or SVG with no extra JS dependency.
+    - No sound by default. If a beep is added, it must be opt-in and muted on load.
+    - Label it "worker heartbeat". It is decoration for a process monitor, not a clinical display, and it shows no patient data.
 - Acceptance: `make check`. `tests/test_dashboard.py` uses TestClient, with the worker and supervisor mocked by `httpx.MockTransport`, and covers:
   - worker up: all panels render
-  - worker unreachable: the "worker down" state, worker buttons disabled, stale panels kept
+  - worker unreachable: the "worker down" state (which also drives the EKG flatline), worker buttons disabled, stale panels kept
   - paper entry routed to the supervisor while the worker is down
   - 501 from `/tokens` and `/approve`
 
