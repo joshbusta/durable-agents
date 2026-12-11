@@ -61,7 +61,23 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - `make check`: `tests/test_worker_api.py` hits each endpoint with FastAPI TestClient, with the runner mocked. It covers 501 on `/tokens` and `/approve`, 422 on a bad mode or entry ID, and idempotent `/paper-entries`.
   - `test.http` has one request per endpoint.
   - The crash test still passes, and afterwards `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode` and `/provenance?run_id=cc-emr-<n>` return 200.
-- Handoff: _(empty)_
+- Status: **PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/12.**
+- Handoff (cc):
+  - Works: all §5b worker endpoints in `src/worker_api.py`. Response shapes (for T-15):
+    - `/health` → `{agent_id, pid}`.
+    - `/runs/{id}` → `{id, status, steps: [{step, status}], tool_log}`. `status` is the Dapr status name, `NOT_FOUND` or `UNKNOWN`. `steps` = `load_queue`, `fetch_emr_state`, `reconcile_entry:E-n` (decision), `write_entry:E-n` (outcome).
+    - `/emr/mode` → `{mode}`. `/paper-entries` → `{entry_id, added}`. `/provenance` → `{run_id, rows}`.
+    - `/tokens` and `/approve` → 501 `{pending}`. Bad input → 422 `{error}` (or FastAPI's 422 for a bad body).
+  - Fix in `src/graph/conn.py`: `connect()` holds a process-wide lock. Relate refuses a 2nd connection even in the same process (`storage locked`), so a dashboard poll could have failed a tool.
+  - Live, `cc-emr-5` crash test with a 0.5s poller on 4 endpoints throughout: 233 × 200, 0 × 500, 0 `storage locked`. Only `write_entry E-004` re-ran. Attach 200. `verify-graph` 0 duplicates. 2 EMR agent records.
+  - Verify: `make check` (106 passed). The live steps are in PR #12. Afterwards: `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode`, `/provenance?run_id=cc-emr-<n>`.
+  - Left: after the merge, cc updates ARCHITECTURE §2 (worker API row) and §5b on main. `/tokens` is wired in T-11, `/approve` in T-14.
+  - Gotchas:
+    - `tool_log` holds only lines printed by the **current** process. After a restart it shows just the re-run step, because replayed tools never print.
+    - `POST /emr/mode` with `flaky` re-arms the 2 failures each time.
+    - The mode file `data/emr_mode.cc` persists. Delete it on reset (T-16 `demo-reset`).
+    - `/paper-entries` works on the worker only while it is up. While it is down, use the supervisor (T-18) or the T-12 script.
+  - Resume note: (cc) Found and fixed a same-process lock contention in the embedded graph DB that would have failed agent tool calls under dashboard polling; proven with a regression test and a live crash run under 0.5s polling (233/233 live responses OK).
 
 ### T-10: Naive baseline run + token report
 - Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h   | Claimed: 13:45
