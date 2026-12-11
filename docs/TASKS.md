@@ -45,6 +45,17 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
+- Layer: L5   | Owner: devin   | Branch: devin/T-21-write-timing   | Est: 1h   | Claimed: 13:45
+- Depends on: T-07, T-12 (merged). **Needs crash test by cc.**
+- Touches: src/tools/write_entry.py, tests/test_write_timing.py (new), docs/changes/devin-T-21-write-timing.md
+- Contents (human's spec; ask under Questions if the scope is unclear):
+  - **Crash-timing guarantee:** exactly one EMR record per write_key, whatever point inside `write_entry` the process dies at (before the EMR write, between the EMR write and `record_write`, after `record_write`). Prove each window with a test that simulates the crash and re-runs the tool.
+  - **Post-hoc duplicate flag:** if a late paper duplicate (E-004P) appears after the write already landed, the re-run (`ALREADY_WRITTEN` path) still raises an OPEN DUPLICATE Flag citing both entries. Never undoes or auto-resolves the write.
+- Acceptance: `make check`. Then cc runs the crash test.
+- Status: started (needs crash test by cc).
+- Handoff: _(empty)_
+
 ### T-20: Provenance query shows flags + the cited paper entries
 - Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h   | Claimed: 13:35
 - Depends on: T-06, T-07 (merged)
@@ -82,16 +93,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: src/llm_ledger/report.py, scripts/token_report.py, scripts/baseline_run.py, tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, docs/changes/devin-T-10b-ledger-report.md
 - Contents: read `LedgerRecord` lines instead of the old `{seq, segment-mark}` lines. Per run_id: **re-run** = a `prompt_hash` under ≥2 `boot_id`s; **replayed** = first-boot calls whose hash never reappears. Durable vs naive by `segment`. The baseline routes through the proxy with segment `naive`, using the same caller path as the worker (`/c/naive/<agent_id>/<pid>/<boot_id>/v1`; use the helper T-05b adds). Keep the `summarize()` shape for `/tokens` (T-11). Wording per AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
 - Acceptance: `make check`; `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints durable vs naive with re-run and replayed counts.
-- Handoff: _(empty)_
-
-### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
-- Layer: L5   | Owner: devin   | Branch: devin/T-21-write-timing   | Est: 1h
-- Depends on: T-07, T-12 (merged). **Needs crash test by cc.**
-- Touches: src/tools/write_entry.py, tests/test_write_timing.py (new), docs/changes/devin-T-21-write-timing.md
-- Contents (human's spec; ask under Questions if the scope is unclear):
-  - **Crash-timing guarantee:** exactly one EMR record per write_key, whatever point inside `write_entry` the process dies at (before the EMR write, between the EMR write and `record_write`, after `record_write`). Prove each window with a test that simulates the crash and re-runs the tool.
-  - **Post-hoc duplicate flag:** if a late paper duplicate (E-004P) appears after the write already landed, the re-run (`ALREADY_WRITTEN` path) still raises an OPEN DUPLICATE Flag citing both entries. Never undoes or auto-resolves the write.
-- Acceptance: `make check`. Then cc runs the crash test.
 - Handoff: _(empty)_
 
 ### T-01 (spec, claimed by cc, see In Progress)
