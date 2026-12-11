@@ -316,6 +316,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## Blocked
 
+### T-28: README Nasiko line reflects what shipped (human, 15:07)
+- Layer: L5   | Owner: devin   | Branch: devin/T-28-readme-nasiko   | Est: 0.25h
+- Depends on: T-09 merged (cc) · queued after T-26 (devin). **Do not start before T-09 merges.**
+- Touches: README.md (Nasiko row only), docs/changes/devin-T-28-readme-nasiko.md
+- Spec (human): change the README's Nasiko "Integration status: in progress (T-09)" to what actually shipped: Plan A (runs on Nasiko) or Plan B (publisher), using the wording from cc's T-09 handoff, not a guess.
+- Handoff: _(empty)_
+
 ### T-08: Tracing interface + Nasiko backend — **CUT: folded into T-09 (cc) (human, 13:55)**
 - Layer: L4   | Owner: devin   | Branch: devin/T-08-tracing   | Est: 1h
 - Depends on: T-02 · **Blocked on mentor question Q1** (below). The `Tracer` interface, `NoopTracer` and `JsonlTracer` can be built now. Only the Nasiko backend waits.
