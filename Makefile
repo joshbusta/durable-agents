@@ -41,7 +41,7 @@ run: ## Run the domain app under Diagrid (DEV_FILE=dev-emr.cc.yaml; reads .env; 
 	set -a; source .env; set +a; uv run diagrid dev run -f $(DEV_FILE) --approve
 
 llm-proxy: ## Run the mock/live LLM proxy + ledger
-	@echo "not yet (T-05)"
+	uv run python scripts/run_llm_proxy.py
 
 seed: ## Seed the Relate graph from src/fixtures.py
 	@if [ -z "$$RELATE_PATH" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; uv run python scripts/seed_graph.py
