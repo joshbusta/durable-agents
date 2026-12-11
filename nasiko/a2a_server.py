@@ -157,8 +157,8 @@ class RunLimiter:
             return True
 
 
-def worker_knows(client: httpx.Client, run_id: str) -> bool:
-    r = client.get(f"/runs/{run_id}")
+def worker_knows(client: httpx.Client, run_id: str, timeout: httpx.Timeout | None = None) -> bool:
+    r = client.get(f"/runs/{run_id}", timeout=timeout or client.timeout)
     return r.status_code == 200 and r.json().get("status") not in (None, "NOT_FOUND")
 
 
@@ -180,14 +180,19 @@ def _run_result(run_id: str, r: httpx.Response) -> str:
     return f"{run_id} failed (worker {r.status_code}): {_worker_error(r)}"
 
 
+def _until(client: httpx.Client, deadline: float) -> httpx.Timeout:
+    """The client's timeouts, each capped at the time left; unchanged when nothing is left (A2A_RUN_WAIT_SECONDS=0)."""
+    remaining, t = deadline - _clock(), client.timeout
+    if remaining <= 0:
+        return t
+    cap = lambda v: remaining if v is None else min(v, remaining)
+    return httpx.Timeout(connect=cap(t.connect), read=cap(t.read), write=cap(t.write), pool=cap(t.pool))
+
+
 def _post_run(client: httpx.Client, run_id: str, deadline: float) -> httpx.Response | None:
     """POST /crash/run; None if the worker answered 202 or not before the read timeout (capped at the deadline)."""
-    remaining = deadline - _clock()
-    timeout = client.timeout
-    if remaining > 0 and timeout.read and remaining < timeout.read:
-        timeout = httpx.Timeout(timeout.connect, read=remaining)
     try:
-        r = client.post("/crash/run", json={"id": run_id}, timeout=timeout)
+        r = client.post("/crash/run", json={"id": run_id}, timeout=_until(client, deadline))
     except httpx.TimeoutException:
         return None
     return None if r.status_code == 202 else r
@@ -199,7 +204,7 @@ def do_run(client: httpx.Client, run_id: str, limiter: RunLimiter | None = None,
     deadline = _clock() + wait_seconds
     while limiter:  # a worker mid-restart can't say whether the run is new: wait for it, within the cap
         try:
-            admitted = limiter.admit(run_id, lambda: worker_knows(client, run_id))
+            admitted = limiter.admit(run_id, lambda: worker_knows(client, run_id, _until(client, deadline)))
             break
         except httpx.TransportError:
             if (remaining := deadline - _clock()) <= 0:
@@ -219,8 +224,10 @@ def do_run(client: httpx.Client, run_id: str, limiter: RunLimiter | None = None,
         return _run_result(run_id, r)
     while (remaining := deadline - _clock()) > 0:
         _sleep(min(POLL_SECONDS, remaining))
+        if deadline - _clock() <= 0:
+            break
         try:
-            s = client.get(f"/runs/{run_id}")
+            s = client.get(f"/runs/{run_id}", timeout=_until(client, deadline))
             down = None
             if s.status_code != 200 or s.json().get("status") in _WAITING:
                 continue

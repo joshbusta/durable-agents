@@ -504,3 +504,19 @@ def test_run_lost_in_a_restart_is_submitted_again(make, fake_time, monkeypatch):
     )
     assert reply_text(send(_wait_client(script, monkeypatch), f"run {RUN}")) == f"{RUN} completed.\ndone"
     assert [m for m, _ in script.seen].count("POST") == 3
+
+
+def test_no_worker_call_outlives_the_wait(make, fake_time, monkeypatch):
+    calls = []
+
+    def handler(request):
+        t = request.extensions["timeout"]
+        calls.append((request.method, fake_time[0], max(v for v in t.values() if v is not None)))
+        if request.method == "POST":
+            return httpx.Response(202, json={})
+        return httpx.Response(200, json={"status": "NOT_FOUND" if len(calls) == 1 else "RUNNING"})
+
+    monkeypatch.setenv("A2A_RUN_WAIT_SECONDS", "5")
+    send(TestClient(a2a.create_app(WORKER, transport=httpx.MockTransport(handler))), f"run {RUN}")
+    assert calls and all(start + timeout <= 5.0 for _, start, timeout in calls)
+    assert [m for m, _, _ in calls] == ["GET", "POST", "GET", "GET"]  # polls at 2 s and 4 s, none at 5 s
