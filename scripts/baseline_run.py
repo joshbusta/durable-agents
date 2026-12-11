@@ -8,8 +8,8 @@ compares both sides. Needs the LLM proxy (`make llm-proxy`) and LLM_BASE_URL (th
      worker's .rl / EMR files and its first write_entry calls see the same state as the durable run's.
   2. run1: a child that kills itself at CRASH_AT (kill_after seconds into the slow point).
   3. run2: a fresh child from zero with no checkpoint: every LLM call is paid again.
-Each child is its own boot: it calls the proxy at `<root>/c/naive/<agent_id>/<pid>/<boot_id>/v1`
-(contracts.LEDGER_CALLER_PATH), so the proxy writes its ledger lines with segment "naive".
+Each child is its own boot: `configure_llm_routing(segment="naive")` (T-05b) points it at
+`<root>/c/naive/<agent_id>/<pid>/<boot_id>/v1`, so the proxy writes its ledger lines with segment "naive".
 The child drives the Diagrid runner's own activities (call_llm_activity / execute_tool_activity) in a
 plain loop, so its prompts and tool calls are byte-for-byte those of the durable run: plain
 `agent.kickoff` sends ReAct text with a different prompt and would not be a fair comparison.
@@ -21,14 +21,13 @@ import argparse
 import os
 import subprocess
 import sys
-import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dotenv import load_dotenv
 
-from src.contracts import LEDGER_CALLER_PATH, validate_run_id
+from src.contracts import validate_run_id
 
 DEFAULT_MAX_ITER = 25
 
@@ -38,13 +37,6 @@ def proxy_root() -> str:
     if not base:
         raise SystemExit("baseline_run needs the LLM proxy: run `make llm-proxy` and set LLM_BASE_URL")
     return base.removesuffix("/v1")
-
-
-def caller_base_url(segment: str = "naive") -> str:
-    """This process's OPENAI_BASE_URL: the proxy root + LEDGER_CALLER_PATH with a fresh boot_id."""
-    return proxy_root() + LEDGER_CALLER_PATH.format(
-        segment=segment, agent_id=os.environ.get("AGENT_ID") or "local", pid=os.getpid(), boot_id=uuid.uuid4().hex
-    )
 
 
 def prepare_data(data_dir: Path) -> None:
@@ -117,9 +109,7 @@ def child(run_id: str, kill_after: int) -> int:
     from src.crash import crash_target, note_self_kill
 
     print(f">>> BASELINE START pid={os.getpid()} run={run_id} crash_at={crash_target()}", flush=True)
-    configure_llm_routing()  # mock-mode guard; then point litellm at this boot's naive caller path
-    os.environ["OPENAI_BASE_URL"] = caller_base_url("naive")
-    print(f">>> BASELINE ledger caller {os.environ['OPENAI_BASE_URL']}", flush=True)
+    configure_llm_routing(segment="naive")  # ledger lines: segment "naive" (T-05b)
     note_self_kill(kill_after)
     result = run_loop(build_agent(), run_id, int(os.environ.get("AGENT_MAX_ITER", str(DEFAULT_MAX_ITER))))
     print(f">>> BASELINE RUN {run_id} COMPLETED\n{result}", flush=True)

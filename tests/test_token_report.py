@@ -35,9 +35,10 @@ def _load_script(name):
 
 
 @pytest.fixture(autouse=True)
-def prices(monkeypatch):
+def prices(monkeypatch, tmp_path):
     monkeypatch.setenv("PRICE_IN_PER_MTOK", "0.15")
     monkeypatch.setenv("PRICE_OUT_PER_MTOK", "0.60")
+    monkeypatch.chdir(tmp_path)  # the scripts' main() loads ./.env; never leak the developer's into os.environ
 
 
 # Sample (synthetic, LedgerRecord lines) for SAMPLE_RUN: durable boot-a makes calls 1-10 and dies inside
@@ -176,13 +177,16 @@ def test_baseline_orchestration_uses_fresh_data_and_restarts(tmp_path, monkeypat
         assert rows(conn, "MATCH (e:DowntimeEntry) RETURN count(e) AS n")[0]["n"] >= 4
 
 
-def test_baseline_caller_path_is_naive_and_per_boot(monkeypatch):
+def test_baseline_child_routes_as_naive(monkeypatch):
+    import src.agent
+
     mod = _load_script("baseline_run")
-    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8111/v1")
-    monkeypatch.setenv("AGENT_ID", "devin")
-    a, b = mod.caller_base_url(), mod.caller_base_url()
-    prefix = f"http://localhost:8111/c/naive/devin/{os.getpid()}/"
-    assert a.startswith(prefix) and a.endswith("/v1") and b.startswith(prefix) and a != b
+    seen = {}
+    monkeypatch.setattr(src.agent, "configure_llm_routing", lambda **kw: seen.update(kw))
+    monkeypatch.setattr(src.agent, "build_agent", lambda: "agent")
+    monkeypatch.setattr(mod, "run_loop", lambda agent, run_id, max_iter: f"{agent}:{run_id}")
+    assert mod.child(RUN, 0) == 0
+    assert seen == {"segment": "naive"}
 
 
 def test_baseline_needs_the_proxy(monkeypatch):
