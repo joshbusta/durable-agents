@@ -66,7 +66,24 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-10: Naive baseline run + token report
 - Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h   | Claimed: 13:45
 - Touches: scripts/baseline_run.py, scripts/token_report.py, src/llm_ledger/report.py (new file only), tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, Makefile (`baseline`, `token-report` stub lines only), docs/changes/devin-T-10-baseline-report.md
-- Status: started (needs crash test by cc). Full spec under Backlog. Reads only the T-05 ledger line format; branches from main, not stacked on PR #10.
+- Status: **PR open, needs crash test by cc**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/11
+- Handoff (devin):
+  - Works:
+    - `src.llm_ledger.report.summarize(ledger_path, app_log_path=None, baseline_log_path=None, run_id=None)` returns `{durable, naive, saved, claim}` for `/tokens` (T-17).
+    - `make token-report ARGS="--app-log … --baseline-log …"` prints the table.
+    - `make baseline RUN_ID=devin-emr-<n>` runs the naive full restart: `baseline:run1` is killed at `CRASH_AT`, then `baseline:run2` starts from zero.
+  - Verify:
+    - `make check` (97 passed).
+    - `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl`
+  - Deviation: the baseline child runs the Diagrid runner's own `call_llm_activity`/`execute_tool_activity` in a plain loop instead of `agent.kickoff`. Kickoff sends ReAct text with a different prompt, so it is neither mock-compatible nor a like-for-like token comparison.
+  - For cc:
+    - Run the baseline with the app stopped (or with its own RELATE_PATH/EMR_PATH) and a fresh run ID, with the proxy up and `LLM_BASE_URL` set.
+    - Append the app log across restarts (`tee -a`) so replayed/re-run can be counted from `>>> APP START` lives.
+  - Gotchas:
+    - `saved` is `null` until the ledger has both `durable*` and `baseline*` segments.
+    - Mock token counts are estimates (T-05); T-11 measures live.
+  - Left: crash test by cc; T-17 wires `/tokens` to `summarize()`.
+  - Resume note: Built a durable-vs-naive token/$ report and a crash-matched naive baseline. In a local mock run with `CRASH_AT=write_entry:E-004`, the naive restart paid for 21 LLM calls vs 10 + the interrupted turn for durable [cc to measure on Diagrid].
 
 ### T-05: LLM proxy (mock + live passthrough) + call ledger
 - Layer: L2   | Owner: devin   | Branch: devin/T-05-llm-proxy   | Est: 1.5h   | Claimed: 13:30
