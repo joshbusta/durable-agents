@@ -90,6 +90,15 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Gotchas: HTTP-only is enforced by `test_dashboard_is_http_only` (AST import check). Tokens/provenance render #16/#13 fields when present and degrade on current main. `/approve` is probed with `POST {}` at most every 10s, which is harmless while it is a 501 stub; T-14 should make an empty body a 422, not an action. `SUPERVISOR_PORT` is not in `.env.example` (not in T-15's touches); add it with T-18.
   - Resume note: Built a live ops dashboard for the durable agent (token savings, provenance with clinician-review flags, crash/chaos controls, worker heartbeat) as a pure HTTP client that keeps stale state through worker crashes, covered by 16 offline tests.
 
+### T-09: Nasiko integration attempt (timeboxed 30 min)
+- Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko (cut from cc/T-05b-ledger, PR #15)   | Est: 0.5h (timebox 13:33–14:03)   | Claimed: 13:41
+- Depends on: T-05b (cc). Needs Docker Desktop. **Unblocked by the human (13:55): answer Q1 by trying it.**
+- Plan: 1) Nasiko via docker compose; set `OTEL_EXPORTER_OTLP_ENDPOINT` (+ `OTEL_SERVICE_NAME=emr-reconciler`) to its OTel collector; the runner already emits `LLM.completion` spans. Check spans, token counts, and whether a resumed run is one trace or two. 2) If no spans or no tokens within 30 min: `src/tracing.py` Nasiko tracer on the Flows API (`POST /api/flows`, `/api/flows/{id}/steps`), fed from `LedgerRecord`s. Record the result as Q1's answer (ARCHITECTURE §4, applied on main after merge).
+- Touches: src/tracing.py, tests/test_tracing.py, src/app.py (env-gated `setup_telemetry` call only), .env.example (Nasiko/OTel vars), docs/DEMO.md (setup notes), docs/changes/cc-T-09-nasiko.md
+- Touches: src/app.py (tracer wiring), docker-compose or Nasiko setup notes in docs/DEMO.md, .env.example (Nasiko vars)
+- Acceptance: after a `cc-emr-<n>` crash run, Nasiko shows the pre-crash and post-restart steps, with tokens per LLM call, and the replayed steps are visibly absent from the post-restart segment.
+- Handoff: _(empty)_
+
 ### T-10b: token_report + baseline_run on `LedgerRecord` (follow-up to T-10)
 - Layer: L4   | Owner: devin   | Branch: devin/T-10b-ledger-report   | Est: 1h   | Claimed: 14:00
 - Depends on: T-10 (merged, PR #11), the L4 contract (on main). The proxy side comes in cc's T-05b; build against `LedgerRecord` fixtures meanwhile.
@@ -428,15 +437,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Depends on: T-02 · **Blocked on mentor question Q1** (below). The `Tracer` interface, `NoopTracer` and `JsonlTracer` can be built now. Only the Nasiko backend waits.
 - Touches: src/tracing.py, tests/test_tracing.py
 - Acceptance: `make check`. The Nasiko backend is tested against mocked HTTP (`httpx.MockTransport`).
-- Handoff: _(empty)_
-
-### T-09: Nasiko integration attempt (timeboxed 30 min)
-- Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 0.5h (timebox)
-- Depends on: T-05b (cc). Needs Docker Desktop. **Unblocked by the human (13:55): answer Q1 by trying it.**
-- Plan: 1) Nasiko via docker compose; set `OTEL_EXPORTER_OTLP_ENDPOINT` (+ `OTEL_SERVICE_NAME=emr-reconciler`) to its OTel collector; the runner already emits `LLM.completion` spans. Check spans, token counts, and whether a resumed run is one trace or two. 2) If no spans or no tokens within 30 min: `src/tracing.py` Nasiko tracer on the Flows API (`POST /api/flows`, `/api/flows/{id}/steps`), fed from `LedgerRecord`s. Record the result as Q1's answer (ARCHITECTURE §4, applied on main after merge).
-- Touches: src/tracing.py, tests/test_tracing.py, .env.example (Nasiko/OTel vars), docs/DEMO.md (setup notes)
-- Touches: src/app.py (tracer wiring), docker-compose or Nasiko setup notes in docs/DEMO.md, .env.example (Nasiko vars)
-- Acceptance: after a `cc-emr-<n>` crash run, Nasiko shows the pre-crash and post-restart steps, with tokens per LLM call, and the replayed steps are visibly absent from the post-restart segment.
 - Handoff: _(empty)_
 
 ### T-14: Clinician approval via custom workflow (stretch)
