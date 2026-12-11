@@ -10,10 +10,10 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 
 | Component | Role | Status |
 |---|---|---|
-| CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on the real `MockEmr` + `src.rules` + `src.fixtures` (T-07 phase 1); downtime log is an in-memory stand-in until T-06 |
+| CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on the real `MockEmr` + `src.rules` + `RelateDowntimeLog` (T-07); crash test green with exactly-once writes and a clean graph (`cc-emr-4`, tag `l3-green`) |
 | `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [built] `src/app.py`, app ID `emr-reconciler`; crash test green (`cc-emr-1`) |
 | Diagrid Catalyst | Stores workflow history in the cloud (code, graph and EMR stay local) | [built] project `durable-agents`, agents `venue-scout` (L1) and `emr-reconciler` |
-| Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [built] `src/graph/` (T-06): `RelateDowntimeLog`, seed, provenance, `make verify-graph`; wired into tools in T-07 |
+| Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [built] `src/graph/` (T-06): `RelateDowntimeLog`, seed, provenance, `make verify-graph`; the tools' downtime log since T-07 phase 2 (`$RELATE_PATH`, default `data/memory.<AGENT_ID>.rl`; seed before a run) |
 | Mock EMR (`src/emr_mock.py`, JSON file at `$EMR_PATH`) | The "external system" we write to. Mode switch `up` / `down` / `flaky` (flaky = first 2 calls fail, then succeed) | [built] T-03; wired into tools in T-07 |
 | Rules (`src/rules.py`) | Pure functions: `reconcile()` and `check_before_write()`. No LLM, zero tokens | [built] T-03; wired into tools in T-07 |
 | LLM proxy + ledger (`src/llm_ledger/`) | OpenAI-compatible endpoint. `LLM_MODE=mock`: scripted, deterministic, free. `live`: passes through to OpenAI. Writes one JSONL line per call that **actually executes**, so replayed calls never appear | [planned] |
@@ -81,8 +81,8 @@ Every demo action and every read the dashboard needs is an HTTP endpoint on the 
 | `POST /crash/kill` | — | `os._exit(1)` | T-04 (built) |
 | `GET /runs/{id}` | — | `{id, status, steps: [{step, status}], tool_log: [last 20 ">>> TOOL" lines]}`. Status comes from `DaprWorkflowClient` | T-17 |
 | `GET /emr/mode`, `POST /emr/mode` | `{mode: up\|down\|flaky}` | `{mode}`. Reads/writes T-03's mode file `<dir of EMR_PATH>/emr_mode.<AGENT_ID>` | T-17 |
-| `POST /paper-entries` | `{entry_id}`, only IDs in `fixtures.LATE_ENTRIES` (synthetic, no free text) | `{entry_id, added: bool}`. Idempotent MERGE via `paper_entries.add_late_entry` | T-17 on stubs; T-07 Relate; T-12 shared function |
-| `GET /provenance` | `?run_id=` | Rows of the §6 provenance query | T-17 on stubs; T-07 Relate |
+| `POST /paper-entries` | `{entry_id}`, only IDs in `fixtures.LATE_ENTRIES` (synthetic, no free text) | `{entry_id, added: bool}`. Idempotent MERGE via `paper_entries.add_late_entry` | T-17 (on Relate via `paper_entries.add_late_entry`, built in T-12) |
+| `GET /provenance` | `?run_id=` | Rows of the §6 provenance query | T-17 (`src.graph.queries.provenance`) |
 | `GET /tokens` | `?run_id=` | `{durable: {...}, naive: {...}}`, each `{calls, prompt_tokens, completion_tokens, usd, replayed, rerun}`. Reads `$LLM_LEDGER_PATH` (and the baseline segments) read-only via `token_report.summarize` | 501 until T-10 + T-11 |
 | `POST /approve` | `{write_key, approver}` | Approval recorded | 501 until T-14 |
 
@@ -152,7 +152,6 @@ src/emr_mock.py       # JSON-file mock EMR with up/down/flaky
 src/llm_ledger/       # OpenAI-compatible mock/passthrough proxy + JSONL ledger
 src/graph/            # relate connection (conn), DowntimeLog repo (MERGE-only), seed, queries (provenance, duplicate report)
 src/tools/            # @tool wrappers, one file per tool (+ deps.py: the one place backends are wired; retry.py; _common.py)
-src/stubs.py          # TEMPORARY in-memory downtime log (over src/fixtures.py) until T-07 phase 2 / T-06
 src/agent.py          # build_agent(), configure_llm_routing() (LLM_BASE_URL -> OPENAI_BASE_URL)
 src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py)
 src/app.py            # runner + /crash/run, /crash/kill (+ /approve, stretch)
