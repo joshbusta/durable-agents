@@ -47,8 +47,33 @@ fi
 
 python scripts/run_llm_proxy.py &
 
+# Chaos for hosts where the container itself must not be restarted (Nasiko Free: no persistent storage,
+# so only a WORKER PROCESS crash keeps the files). Once the proxy is holding LLM call #$LLM_SLOW_CALL
+# (already ledgered and billed), kill the worker; the loop below restarts it and Dapr resumes the run.
+if [ "${KILL_WORKER_AT_HELD_CALL:-0}" = "1" ]; then
+  python - <<'PY' &
+import json, os, time, urllib.request
+health = f"http://127.0.0.1:{os.environ['LLM_PROXY_PORT']}/health"
+kill = f"http://127.0.0.1:{os.environ['APP_PORT']}/crash/kill"
+while True:
+    try:
+        if json.load(urllib.request.urlopen(health, timeout=2)).get("slow_call_used"):
+            print(f">>> CHAOS: proxy is holding LLM call #{os.environ.get('LLM_SLOW_CALL')} (already billed): "
+                  "killing the worker process now", flush=True)
+            try:
+                urllib.request.urlopen(urllib.request.Request(kill, method="POST"), timeout=3)
+            except Exception:
+                pass
+            break
+    except Exception:
+        pass
+    time.sleep(0.5)
+PY
+fi
+
 (
   while true; do
+    echo ">>> worker start; workspace: $(ls -A "$WORKSPACE" | tr '\n' ' ')"
     python -m src.app || true
     echo ">>> worker exited; restarting in ${WORKER_RESTART_DELAY}s (same Catalyst app ID, runs resume)"
     sleep "$WORKER_RESTART_DELAY"
