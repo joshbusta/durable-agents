@@ -1,0 +1,1 @@
+- 2026-12-11: T-25 **contract change**: `validate_run_id`, `find_run_id` (ledger attribution, traceparent lookup) and the mock LLM accept `nasiko-emr-<n>` run IDs, used by the Nasiko-deployed container (T-09) and the only form T-22's A2A adapter accepts. `cc-emr-<n>`, `devin-emr-<n>` and `emr-42` are unchanged. (cc)

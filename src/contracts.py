@@ -155,7 +155,7 @@ TOOL_OUTPUT_MODELS: dict[str, type[BaseModel]] = {
 
 # --- Deterministic IDs -------------------------------------------------------------
 
-_RUN_ID_RE = re.compile(r"(?:cc|devin)-emr-\d+|emr-42")
+_RUN_ID_RE = re.compile(r"(?:cc|devin|nasiko)-emr-\d+|emr-42")  # nasiko-: the Nasiko container (T-25)
 
 
 def _part(name: str, value: str) -> str:
@@ -165,9 +165,9 @@ def _part(name: str, value: str) -> str:
 
 
 def validate_run_id(run_id: str) -> str:
-    """Return `run_id` if it is `cc-emr-<n>`, `devin-emr-<n>` or `emr-42`; else raise ValueError."""
+    """Return `run_id` if it is `cc-emr-<n>`, `devin-emr-<n>`, `nasiko-emr-<n>` or `emr-42`; else raise ValueError."""
     if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
-        raise ValueError(f"invalid run_id {run_id!r}: expected cc-emr-<n>, devin-emr-<n> or emr-42")
+        raise ValueError(f"invalid run_id {run_id!r}: expected cc-emr-<n>, devin-emr-<n>, nasiko-emr-<n> or emr-42")
     return run_id
 
 
