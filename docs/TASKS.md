@@ -45,18 +45,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-10c: one baseline per run ID, enforced in code (human decision on #16, 13:42)
-- Layer: L4   | Owner: devin   | Branch: devin/T-10c-baseline-attempt   | Est: 0.75h   | Claimed: 13:45
-- Touches: src/contracts.py (LedgerRecord: optional `baseline_attempt` + naive boot-id convention; contract change), scripts/baseline_run.py, src/token_report.py, scripts/token_report.py, tests/test_token_report.py, tests/test_contracts.py, docs/changes/devin-T-10c-baseline-attempt.md
-- Spec (human): baseline refuses if the ledger already has naive records for the run ("baseline already recorded for <run_id>; use --replace to discard it and re-run"); `--replace` starts a new `baseline_attempt`, old one ignored, not deleted (ledger stays append-only); token_report counts only the latest complete attempt per run and prints which one; test: two attempts == latest alone. No edits to src/llm_ledger/ (cc).
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/18. **Needs crash test by cc.** **Contract change flagged for cc** (optional `LedgerRecord.baseline_attempt`).
-- Handoff (devin, 14:10; replaces the 13:55 note after the human's #18 decision: Option 2, done-markers):
-  - Works: `baseline_run.py` refuses a 2nd baseline for a run ID (stderr message as specified, exit 3); `--replace` / `make baseline RUN_ID=… ARGS=--replace` starts a new attempt `a<UTC>-<hex6>`; children use boot_id `naive_boot_id(attempt, n)` = `<attempt>__r<n>`, from which `LedgerRecord` fills `baseline_attempt` (cc's proxy unchanged). Only after run 2 exits 0 it writes `<data-dir>/baseline_done/<run_id>.<attempt>.json` atomically: `{run_id, baseline_attempt, finished_at, ledger_records, final_answer_sha256}`. `summarize()` uses the latest attempt with a marker whose `ledger_records` matches the ledger; others are listed as "incomplete attempt <id> ignored (...)" or superseded; with none it prints "no complete baseline for <run_id>" and no savings. `GET /tokens` returns `baseline {used, ignored}`.
-  - Verify: `make check` (199 passed), or `uv run pytest -q tests/test_token_report.py -k "attempt or baseline or marker or savings"`.
-  - cc: (1) after merge, add the done-marker (documented in `docs/changes/devin-T-10c-baseline-attempt.md`) to ARCHITECTURE §2/§5b; (2) live T-11: `make baseline RUN_ID=cc-emr-<n>` twice (2nd refused), then `ARGS=--replace`; `make token-report ARGS="--run-id cc-emr-<n>"` must name the newer attempt. The report and the baseline must agree on `<data-dir>`: default `$BASELINE_DATA_DIR` or `data/naive`.
-  - Gotchas: the worker's `/tokens` reads markers from `$BASELINE_DATA_DIR`/`data/naive` relative to its cwd. Pre-T-10c naive lines have no attempt, so they never count.
-  - Resume note: Made durable-vs-naive token savings tamper-resistant: one baseline per run ID, and the report counts only an attempt with an atomic done-marker whose record count matches the append-only ledger, so a partial or repeated run never inflates savings. Covered by 12 offline tests and an offline proxy run.
-
 ### T-09: Nasiko integration (**required**, human decision 14:10)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1.5h   | Claimed: 13:41, re-scoped 14:10
 - Depends on: T-05b (merged). Needs Docker Desktop.
@@ -336,6 +324,18 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-10c: one baseline per run ID, enforced in code (human decision on #16, 13:42)
+- Layer: L4   | Owner: devin   | Branch: devin/T-10c-baseline-attempt   | Est: 0.75h   | Claimed: 13:45
+- Touches: src/contracts.py (LedgerRecord: optional `baseline_attempt` + naive boot-id convention; contract change), scripts/baseline_run.py, src/token_report.py, scripts/token_report.py, tests/test_token_report.py, tests/test_contracts.py, docs/changes/devin-T-10c-baseline-attempt.md
+- Spec (human): baseline refuses if the ledger already has naive records for the run ("baseline already recorded for <run_id>; use --replace to discard it and re-run"); `--replace` starts a new `baseline_attempt`, old one ignored, not deleted (ledger stays append-only); token_report counts only the latest complete attempt per run and prints which one; test: two attempts == latest alone. No edits to src/llm_ledger/ (cc).
+- Status: **merged** in PR #18 (https://github.com/joshbusta/durable-agents/pull/18); ARCHITECTURE updated. **Needs crash test by cc.** **Contract change flagged for cc** (optional `LedgerRecord.baseline_attempt`).
+- Handoff (devin, 14:10; replaces the 13:55 note after the human's #18 decision: Option 2, done-markers):
+  - Works: `baseline_run.py` refuses a 2nd baseline for a run ID (stderr message as specified, exit 3); `--replace` / `make baseline RUN_ID=… ARGS=--replace` starts a new attempt `a<UTC>-<hex6>`; children use boot_id `naive_boot_id(attempt, n)` = `<attempt>__r<n>`, from which `LedgerRecord` fills `baseline_attempt` (cc's proxy unchanged). Only after run 2 exits 0 it writes `<data-dir>/baseline_done/<run_id>.<attempt>.json` atomically: `{run_id, baseline_attempt, finished_at, ledger_records, final_answer_sha256}`. `summarize()` uses the latest attempt with a marker whose `ledger_records` matches the ledger; others are listed as "incomplete attempt <id> ignored (...)" or superseded; with none it prints "no complete baseline for <run_id>" and no savings. `GET /tokens` returns `baseline {used, ignored}`.
+  - Verify: `make check` (199 passed), or `uv run pytest -q tests/test_token_report.py -k "attempt or baseline or marker or savings"`.
+  - cc: live T-11: `make baseline RUN_ID=cc-emr-<n>` twice (2nd refused), then `ARGS=--replace`; `make token-report ARGS="--run-id cc-emr-<n>"` must name the newer attempt. The report and the baseline must agree on `<data-dir>`: default `$BASELINE_DATA_DIR` or `data/naive`.
+  - Gotchas: the worker's `/tokens` reads markers from `$BASELINE_DATA_DIR`/`data/naive` relative to its cwd. Pre-T-10c naive lines have no attempt, so they never count.
+  - Resume note: Made durable-vs-naive token savings tamper-resistant: one baseline per run ID, and the report counts only an attempt with an atomic done-marker whose record count matches the append-only ledger, so a partial or repeated run never inflates savings. Covered by 12 offline tests and an offline proxy run.
 
 ### T-05b: Ledger on `LedgerRecord` + caller attribution + live crash test (follow-up to T-05)
 - Layer: L4   | Owner: cc   | Branch: cc/T-05b-ledger   | Est: 1h   | Claimed: 14:05
