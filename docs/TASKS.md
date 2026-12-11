@@ -45,18 +45,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-27: `make preflight` (human, 15:10)
-- Layer: L5   | Owner: devin   | Branch: devin/T-27-preflight   | Est: 0.5h   | Claimed: 15:35
-- Touches: scripts/preflight.py (new), Makefile (`preflight` line only), tests/test_preflight.py (new), docs/changes/devin-T-27-preflight.md
-- Spec (human): read-only pre-demo check, pass/fail for: worker /health, LLM proxy up, ledger path writable, demo graph seeded, EMR mode = up, emr-42 not already used (via the worker API), dashboard reachable, NASIKO_URL reachable.
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/24.
-- Handoff (devin, 15:50):
-  - Works: `make preflight` prints PASS/FAIL for the 8 checks, exit 1 if any fails. GET only, creates no file, demo defaults (`data/`, 8000/8010/8020, `emr-42`), `.env` not read. Also FAILs if the proxy's `/health` reports a ledger other than `data/llm_calls.jsonl`.
-  - Verify: `make check`, `uv run pytest -q tests/test_preflight.py` (7).
-  - Gotchas: with the worker up, "graph seeded" only proves `data/memory.rl` exists (the worker holds the only connection); with it down, the emr-42 check FAILs as "cannot check". So run it once with everything up, after `make demo-reset`. `NASIKO_URL` must be exported in that shell.
-  - Live check by cc: run `make preflight` on the laptop before the rehearsal with worker, proxy and dashboard up; expect 8/8.
-  - Resume note: Added a one-command read-only pre-demo gate (8 PASS/FAIL checks over worker, proxy, ledger, graph, EMR, demo run ID, dashboard, Nasiko), covered by 7 offline tests.
-
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
 - Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
 - Why: T-22's adapter accepts only `nasiko-emr-<n>`; the worker (`validate_run_id`), the ledger (`find_run_id`) and the mock LLM (`src/llm_ledger/mock.py`) accept only `(cc|devin)-emr-<n>|emr-42`, so every Nasiko run got a 400.
@@ -358,6 +346,18 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-27: `make preflight` (human, 15:10)
+- Layer: L5   | Owner: devin   | Branch: devin/T-27-preflight   | Est: 0.5h   | Claimed: 15:35
+- Touches: scripts/preflight.py (new), Makefile (`preflight` line only), tests/test_preflight.py (new), docs/changes/devin-T-27-preflight.md
+- Spec (human): read-only pre-demo check, pass/fail for: worker /health, LLM proxy up, ledger path writable, demo graph seeded, EMR mode = up, emr-42 not already used (via the worker API), dashboard reachable, NASIKO_URL reachable.
+- Status: **merged** (PR #24); live check by cc pending.
+- Handoff (devin, 15:50):
+  - Works: `make preflight` prints PASS/FAIL for the 8 checks, exit 1 if any fails. GET only, creates no file, demo defaults (`data/`, 8000/8010/8020, `emr-42`), `.env` not read. Also FAILs if the proxy's `/health` reports a ledger other than `data/llm_calls.jsonl`.
+  - Verify: `make check`, `uv run pytest -q tests/test_preflight.py` (7).
+  - Gotchas: with the worker up, "graph seeded" only proves `data/memory.rl` exists (the worker holds the only connection); with it down, the emr-42 check FAILs as "cannot check". So run it once with everything up, after `make demo-reset`. `NASIKO_URL` must be exported in that shell.
+  - Live check by cc: run `make preflight` on the laptop before the rehearsal with worker, proxy and dashboard up; expect 8/8.
+  - Resume note: Added a one-command read-only pre-demo gate (8 PASS/FAIL checks over worker, proxy, ledger, graph, EMR, demo run ID, dashboard, Nasiko), covered by 7 offline tests.
 
 ### T-26: Plan B Nasiko publisher (human, 15:10)
 - Layer: L4   | Owner: devin   | Branch: devin/T-26-nasiko-publish   | Est: 1h   | Claimed: 15:12
