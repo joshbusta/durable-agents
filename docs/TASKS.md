@@ -101,27 +101,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Left: crash test by cc; T-17 wires `/tokens` to `summarize()`.
   - Resume note: Built a durable-vs-naive token/$ report and a crash-matched naive baseline. In a local mock run with `CRASH_AT=write_entry:E-004`, the naive restart paid for 21 LLM calls vs 10 + the interrupted turn for durable [cc to measure on Diagrid].
 
-### T-05: LLM proxy (mock + live passthrough) + call ledger
-- Layer: L2   | Owner: devin   | Branch: devin/T-05-llm-proxy   | Est: 1.5h   | Claimed: 13:30
-- Touches: src/llm_ledger/, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, Makefile (`llm-proxy` stub line only), docs/changes/devin-T-05-llm-proxy.md, .env.example (`MOCK_CALLS_PER_TURN` line)
-- Status: **PR open, needs crash test by cc**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/10
-- Handoff (devin):
-  - Works: `make llm-proxy` (`scripts/run_llm_proxy.py`, reads `./.env` for unset vars) serves `POST /v1/chat/completions`, `POST /ledger/mark {label}` and `GET /health` on `$LLM_PROXY_PORT`.
-    - Mock mode: native tool calls in the order load_queue → fetch_emr_state → reconcile_entry ×N → write_entry ×N (every entry) → summary. It retries a tool result starting with `Error` up to 3×, and an entry whose reconcile never succeeds gets no write (reported as ERROR). `MOCK_CALLS_PER_TURN` batches calls.
-    - Live mode: forwards to OpenAI and ledgers the real `usage`.
-    - Ledger line: `{seq, ts, mode, model, prompt_tokens, completion_tokens, segment}`. The segment lives in `<ledger>.segment`.
-  - Verify: `make check` (102 passed). Manual check: `LLM_MODE=mock LLM_PROXY_PORT=8111 LLM_LEDGER_PATH=data/llm_calls.devin.jsonl make llm-proxy`, then `curl -XPOST localhost:8111/v1/chat/completions -H 'content-type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"run_id devin-emr-7"}]}'` returns a `load_queue` tool call and one ledger line.
-  - For cc (crash test): run `make llm-proxy` and set `LLM_BASE_URL=http://localhost:8011/v1` for the app.
-    - Mark segments around the crash: `curl -XPOST localhost:8011/ledger/mark -d '{"label":"durable:pre-crash"}' -H 'content-type: application/json'`, then `durable:post-restart` after the restart.
-    - Expected: the post-restart segment holds only the calls that were not finished (the interrupted turn + the rest).
-  - Gotchas:
-    - The mock finds the run_id by regex (`cc-emr-<n>|devin-emr-<n>|emr-42`) in the user/system messages, and returns 400 without one.
-    - `stream=true` returns 400 (the runner never streams).
-    - Mock token counts are a deterministic ~chars/4 estimate, not real tokens. Use live for real numbers (T-11).
-    - The proxy default port is 8010 when `LLM_PROXY_PORT` is unset.
-  - Left: crash test with the proxy (cc). Then T-10 (devin) builds `summarize()` on this ledger.
-  - Resume note: Built an OpenAI-compatible mock/live LLM proxy with a per-call JSONL token ledger. It is the only token record for the durable runner and is verified through the real litellm path, covered by 15 offline tests.
-
 ## Ready (claimable, dependencies met)
 
 ### T-01 (spec, claimed by cc, see In Progress)
@@ -218,7 +197,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Tag `l2-green`.
 - Handoff: _(empty)_
 
-### T-05 (spec, claimed by devin, see In Progress): LLM proxy (mock + live passthrough) + call ledger
+### T-05 (spec, done, see Done): LLM proxy (mock + live passthrough) + call ledger
 - Layer: L2   | Owner: devin   | Branch: devin/T-05-llm-proxy   | Est: 1.5h
 - Depends on: T-02
 - Touches: src/llm_ledger/, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, Makefile (`llm-proxy` stub line only)
@@ -430,6 +409,27 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-05: LLM proxy (mock + live passthrough) + call ledger
+- Layer: L2   | Owner: devin   | Branch: devin/T-05-llm-proxy   | Est: 1.5h   | Claimed: 13:30
+- Touches: src/llm_ledger/, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, Makefile (`llm-proxy` stub line only), docs/changes/devin-T-05-llm-proxy.md, .env.example (`MOCK_CALLS_PER_TURN` line)
+- Status: **Done (needs crash test by cc).** PR #10 merged (50cb0be).
+- Handoff (devin):
+  - Works: `make llm-proxy` (`scripts/run_llm_proxy.py`, reads `./.env` for unset vars) serves `POST /v1/chat/completions`, `POST /ledger/mark {label}` and `GET /health` on `$LLM_PROXY_PORT`.
+    - Mock mode: native tool calls in the order load_queue → fetch_emr_state → reconcile_entry ×N → write_entry ×N (every entry) → summary. It retries a tool result starting with `Error` up to 3×, and an entry whose reconcile never succeeds gets no write (reported as ERROR). `MOCK_CALLS_PER_TURN` batches calls.
+    - Live mode: forwards to OpenAI and ledgers the real `usage`.
+    - Ledger line: `{seq, ts, mode, model, prompt_tokens, completion_tokens, segment}`. The segment lives in `<ledger>.segment`.
+  - Verify: `make check` (102 passed). Manual check: `LLM_MODE=mock LLM_PROXY_PORT=8111 LLM_LEDGER_PATH=data/llm_calls.devin.jsonl make llm-proxy`, then `curl -XPOST localhost:8111/v1/chat/completions -H 'content-type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"run_id devin-emr-7"}]}'` returns a `load_queue` tool call and one ledger line.
+  - For cc (crash test): run `make llm-proxy` and set `LLM_BASE_URL=http://localhost:8011/v1` for the app.
+    - Mark segments around the crash: `curl -XPOST localhost:8011/ledger/mark -d '{"label":"durable:pre-crash"}' -H 'content-type: application/json'`, then `durable:post-restart` after the restart.
+    - Expected: the post-restart segment holds only the calls that were not finished (the interrupted turn + the rest).
+  - Gotchas:
+    - The mock finds the run_id by regex (`cc-emr-<n>|devin-emr-<n>|emr-42`) in the user/system messages, and returns 400 without one.
+    - `stream=true` returns 400 (the runner never streams).
+    - Mock token counts are a deterministic ~chars/4 estimate, not real tokens. Use live for real numbers (T-11).
+    - The proxy default port is 8010 when `LLM_PROXY_PORT` is unset.
+  - Left: crash test with the proxy (cc). Then T-10 (devin) builds `summarize()` on this ledger.
+  - Resume note: Built an OpenAI-compatible mock/live LLM proxy with a per-call JSONL token ledger. It is the only token record for the durable runner and is verified through the real litellm path, covered by 15 offline tests.
 
 ### T-19: Conflict-free docs (changelog files per PR; ARCHITECTURE body edits go to main)
 - Layer: process   | Owner: cc   | Branch: cc/T-19-docs-no-conflicts   | Est: 0.25h   | Claimed: 13:25 (human asked for it)
