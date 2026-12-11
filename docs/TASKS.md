@@ -74,10 +74,10 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Status: **PR open, needs crash test by cc**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/10
 - Handoff (devin):
   - Works: `make llm-proxy` (`scripts/run_llm_proxy.py`, reads `./.env` for unset vars) serves `POST /v1/chat/completions`, `POST /ledger/mark {label}` and `GET /health` on `$LLM_PROXY_PORT`.
-    - Mock mode: native tool calls in the order load_queue → fetch_emr_state → reconcile_entry ×N → write_entry ×N (every entry) → summary. It retries a tool result starting with `Error` up to 3×. `MOCK_CALLS_PER_TURN` batches calls.
+    - Mock mode: native tool calls in the order load_queue → fetch_emr_state → reconcile_entry ×N → write_entry ×N (every entry) → summary. It retries a tool result starting with `Error` up to 3×, and an entry whose reconcile never succeeds gets no write (reported as ERROR). `MOCK_CALLS_PER_TURN` batches calls.
     - Live mode: forwards to OpenAI and ledgers the real `usage`.
     - Ledger line: `{seq, ts, mode, model, prompt_tokens, completion_tokens, segment}`. The segment lives in `<ledger>.segment`.
-  - Verify: `make check` (100 passed). Manual check: `LLM_MODE=mock LLM_PROXY_PORT=8111 LLM_LEDGER_PATH=data/llm_calls.devin.jsonl make llm-proxy`, then `curl -XPOST localhost:8111/v1/chat/completions -H 'content-type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"run_id devin-emr-7"}]}'` returns a `load_queue` tool call and one ledger line.
+  - Verify: `make check` (102 passed). Manual check: `LLM_MODE=mock LLM_PROXY_PORT=8111 LLM_LEDGER_PATH=data/llm_calls.devin.jsonl make llm-proxy`, then `curl -XPOST localhost:8111/v1/chat/completions -H 'content-type: application/json' -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"run_id devin-emr-7"}]}'` returns a `load_queue` tool call and one ledger line.
   - For cc (crash test): run `make llm-proxy` and set `LLM_BASE_URL=http://localhost:8011/v1` for the app.
     - Mark segments around the crash: `curl -XPOST localhost:8011/ledger/mark -d '{"label":"durable:pre-crash"}' -H 'content-type: application/json'`, then `durable:post-restart` after the restart.
     - Expected: the post-restart segment holds only the calls that were not finished (the interrupted turn + the rest).
