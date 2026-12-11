@@ -35,7 +35,7 @@ crash-test: ## Print the crash-test procedure
 	@echo "  6. make verify-graph"
 
 verify-graph: ## Fail on duplicate nodes/edges in $$RELATE_PATH
-	@echo "verify-graph: no graph yet (T-06). OK."
+	@if [ -z "$$RELATE_PATH" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; uv run python scripts/verify_graph.py
 
 run: ## Run the domain app under Diagrid (DEV_FILE=dev-emr.cc.yaml; reads .env; CRASH_AT picks the crash point)
 	set -a; source .env; set +a; uv run diagrid dev run -f $(DEV_FILE) --approve
@@ -44,7 +44,7 @@ llm-proxy: ## Run the mock/live LLM proxy + ledger
 	@echo "not yet (T-05)"
 
 seed: ## Seed the Relate graph from src/fixtures.py
-	@echo "not yet (T-06)"
+	@if [ -z "$$RELATE_PATH" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; uv run python scripts/seed_graph.py
 
 baseline: ## Naive full-restart baseline run
 	@echo "not yet (T-10)"
