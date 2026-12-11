@@ -1,0 +1,1 @@
+- 2026-12-11: T-29 `docs/PITCH.md`: 3-minute spoken script matching `docs/DEMO.md`'s three acts, a one-slide outline (problem → design → the number) and judge Q&A. Every number is a `make token-report --json` field placeholder (`durable.*`, `naive.*`, `saved.*`); the only measured figure quoted is `cc-emr-7`'s 1 re-run, already in the README. (devin)
