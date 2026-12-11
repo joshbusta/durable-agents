@@ -2,6 +2,7 @@
 
 Usage: RELATE_PATH=data/memory.devin.rl APP_PORT=8101 uv run python scripts/inject_paper_duplicate.py [ENTRY_ID]
 Refuses to run if something answers on localhost:$APP_PORT: Relate allows one writer per file.
+Variables not already set are read from ./.env (as cc keeps them there).
 """
 
 import os
@@ -10,6 +11,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from dotenv import load_dotenv
 
 from src.graph.conn import relate_path
 from src.paper_entries import add_late_entry
@@ -22,6 +25,7 @@ def app_is_up(port: int) -> bool:
 
 
 def main(argv: list[str]) -> int:
+    load_dotenv(Path.cwd() / ".env", override=False)
     entry_id = argv[1] if len(argv) > 1 else "E-004P"
     port = int(os.environ.get("APP_PORT", "8000"))
     if app_is_up(port):

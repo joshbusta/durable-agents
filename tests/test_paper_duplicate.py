@@ -122,10 +122,10 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _inject(env, *args):
+def _inject(env, *args, cwd=ROOT):
     return subprocess.run(
-        [sys.executable, "scripts/inject_paper_duplicate.py", *args],
-        cwd=ROOT,
+        [sys.executable, str(ROOT / "scripts/inject_paper_duplicate.py"), *args],
+        cwd=cwd,
         env=env,
         capture_output=True,
         text=True,
@@ -156,3 +156,11 @@ def test_inject_script_refuses_while_app_is_up(db):
     assert "refusing" in refused.stdout
     with connect() as conn:
         assert rows(conn, "MATCH (e:DowntimeEntry {id: 'E-004P'}) RETURN count(e) AS n")[0]["n"] == 0
+
+
+def test_inject_script_reads_unset_vars_from_dotenv(db, tmp_path):
+    (tmp_path / ".env").write_text(f"RELATE_PATH={db}\nAPP_PORT={_free_port()}\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("RELATE_PATH", "APP_PORT")}
+    added = _inject(env, cwd=tmp_path)
+    assert added.returncode == 0, added.stdout + added.stderr
+    assert f"E-004P added to {db}" in added.stdout
