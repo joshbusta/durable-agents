@@ -45,6 +45,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-10c: one baseline per run ID, enforced in code (human decision on #16, 13:42)
+- Layer: L4   | Owner: devin   | Branch: devin/T-10c-baseline-attempt   | Est: 0.75h   | Claimed: 13:45
+- Touches: src/contracts.py (LedgerRecord: optional `baseline_attempt` + naive boot-id convention; contract change), scripts/baseline_run.py, src/token_report.py, scripts/token_report.py, tests/test_token_report.py, tests/test_contracts.py, docs/changes/devin-T-10c-baseline-attempt.md
+- Spec (human): baseline refuses if the ledger already has naive records for the run ("baseline already recorded for <run_id>; use --replace to discard it and re-run"); `--replace` starts a new `baseline_attempt`, old one ignored, not deleted (ledger stays append-only); token_report counts only the latest complete attempt per run and prints which one; test: two attempts == latest alone. No edits to src/llm_ledger/ (cc).
+- Status: claimed
+
 ### T-09: Nasiko integration attempt (timeboxed 30 min)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko (cut from cc/T-05b-ledger, PR #15)   | Est: 0.5h (timebox 13:33–14:03)   | Claimed: 13:41
 - Depends on: T-05b (cc). Needs Docker Desktop. **Unblocked by the human (13:55): answer Q1 by trying it.**
