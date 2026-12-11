@@ -1,5 +1,6 @@
 """T-10b: token report on LedgerRecord lines (summarize + CLI) and the naive baseline, offline."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -39,11 +40,13 @@ def prices(monkeypatch, tmp_path):
     monkeypatch.setenv("PRICE_IN_PER_MTOK", "0.15")
     monkeypatch.setenv("PRICE_OUT_PER_MTOK", "0.60")
     monkeypatch.chdir(tmp_path)  # the scripts' main() loads ./.env; never leak the developer's into os.environ
+    monkeypatch.setenv("BASELINE_DATA_DIR", str(SAMPLE.parent))  # tests/fixtures/baseline_done/ marks attempt a1
 
 
 # Sample (synthetic, LedgerRecord lines) for SAMPLE_RUN: durable boot-a makes calls 1-10 and dies inside
-# call 10; boot-b re-runs call 10 and makes the final call 11. Naive boot-c makes calls 1-10 and dies;
-# boot-d restarts from zero (1-11). Plus one line for another run and one with no run_id.
+# call 10; boot-b re-runs call 10 and makes the final call 11. Naive attempt a1: a1__r1 makes calls 1-10
+# and dies; a1__r2 restarts from zero (1-11); tests/fixtures/baseline_done/cc-emr-7.a1.json marks it done.
+# Plus one line for another run and one with no run_id.
 SAMPLE_RUN = "cc-emr-7"
 
 
@@ -164,12 +167,23 @@ def test_baseline_orchestration_uses_fresh_data_and_restarts(tmp_path, monkeypat
     data = tmp_path / "naive"
     data.mkdir()
     (data / "emr.devin.json").write_text("stale")
+    monkeypatch.setenv("LLM_LEDGER_PATH", str(tmp_path / "empty.jsonl"))
     calls = []
-    monkeypatch.setattr(
-        mod, "_spawn", lambda run_id, kill_after: calls.append((run_id, kill_after)) or (1 if kill_after else 0)
-    )
+
+    def spawn(run_id, kill_after, attempt, n, answer_file=None):
+        calls.append((run_id, kill_after, attempt, n))
+        if answer_file:
+            answer_file.write_text("final answer")
+        return 1 if kill_after else 0
+
+    monkeypatch.setattr(mod, "_spawn", spawn)
     assert mod.main(["--run-id", RUN, "--kill-after", "3", "--data-dir", str(data)]) == 0
-    assert calls == [(RUN, 3), (RUN, 0)]
+    attempt = calls[0][2]
+    assert calls == [(RUN, 3, attempt, 1), (RUN, 0, attempt, 2)]
+    marker = json.loads((data / "baseline_done" / f"{RUN}.{attempt}.json").read_text())
+    assert marker["run_id"] == RUN and marker["baseline_attempt"] == attempt and marker["ledger_records"] == 0
+    assert marker["final_answer_sha256"] == hashlib.sha256(b"final answer").hexdigest()
+    assert sorted(p.name for p in (data / "baseline_done").iterdir()) == [f"{RUN}.{attempt}.json"]  # no temp left
     assert os.environ["RELATE_PATH"] == str(data / "memory.devin.rl")
     assert os.environ["EMR_PATH"] == str(data / "emr.devin.json")
     assert not (data / "emr.devin.json").exists()  # recreated empty by the first write
@@ -252,3 +266,165 @@ def test_baseline_refuses_the_workers_data_files(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="worker"):
         mod.prepare_data(tmp_path)
     assert worker_rl.read_text() == "worker graph"
+
+
+# --- T-10c: one baseline attempt per run, done-markers ------------------------------------------
+
+
+def _naive(attempt, child, h, ts, run="devin-emr-5"):
+    from src.contracts import naive_boot_id
+
+    rec = _rec(naive_boot_id(attempt, child) if attempt else f"legacy{child}", h, ts, segment="naive", run=run)
+    assert rec.baseline_attempt == attempt  # derived from the boot_id the proxy saw
+    return rec
+
+
+def _write(path, recs):
+    path.write_text("".join(r.model_dump_json() + "\n" for r in recs))
+    return path
+
+
+def _mark(base, attempt, records, finished, run="devin-emr-5"):
+    from src.token_report import marker_path
+
+    p = marker_path(base, run, attempt)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    body = {"run_id": run, "baseline_attempt": attempt, "finished_at": finished, "ledger_records": records}
+    p.write_text(json.dumps({**body, "final_answer_sha256": "0" * 64}))
+
+
+DURABLE = [_rec("dur1", "a", 1), _rec("dur1", "b", 2), _rec("dur2", "b", 3)]
+ATTEMPT_1 = [_naive("a1", 1, "a", 10), _naive("a1", 1, "b", 11), _naive("a1", 2, "a", 12), _naive("a1", 2, "c", 13)]
+ATTEMPT_2 = [_naive("a2", 1, "a", 20), _naive("a2", 1, "b", 21), _naive("a2", 1, "c", 22), _naive("a2", 2, "a", 23)]
+KEYS = ("run_id", "durable", "naive", "saved", "claim")
+
+
+def test_two_attempts_report_equals_the_latest_attempt_alone(tmp_path):
+    _mark(tmp_path, "a1", 4, "2026-12-11T15:00:15.000Z")
+    _mark(tmp_path, "a2", 4, "2026-12-11T15:00:25.000Z")
+    both = summarize(_write(tmp_path / "both.jsonl", DURABLE + ATTEMPT_1 + ATTEMPT_2), "devin-emr-5", tmp_path)
+    latest = summarize(_write(tmp_path / "latest.jsonl", DURABLE + ATTEMPT_2), "devin-emr-5", tmp_path)
+    assert {k: both[k] for k in KEYS} == {k: latest[k] for k in KEYS}
+    assert both["naive"]["calls"] == 4  # never 8: attempts are not summed
+    assert both["baseline"]["used"] == {"id": "a2", "finished_at": "2026-12-11T15:00:25.000Z"}
+    assert both["baseline"]["ignored"] == [{"id": "a1", "reason": "superseded by a later complete attempt"}]
+
+
+def test_partial_replace_keeps_the_earlier_good_baseline(tmp_path):
+    """--replace whose run 2 billed a call and then failed: no marker, so it never replaces a1."""
+    _mark(tmp_path, "a1", 4, "2026-12-11T15:00:15.000Z")
+    failed = [_naive("a3", 1, "a", 30), _naive("a3", 1, "b", 31), _naive("a3", 2, "a", 32)]
+    s = summarize(_write(tmp_path / "l.jsonl", DURABLE + ATTEMPT_1 + failed), "devin-emr-5", tmp_path)
+    alone = summarize(_write(tmp_path / "a1.jsonl", DURABLE + ATTEMPT_1), "devin-emr-5", tmp_path)
+    assert {k: s[k] for k in KEYS} == {k: alone[k] for k in KEYS}
+    assert s["baseline"]["used"]["id"] == "a1"
+    assert s["baseline"]["ignored"] == [{"id": "a3", "reason": "incomplete: no done-marker"}]
+
+
+def test_marker_count_mismatch_is_incomplete(tmp_path):
+    _mark(tmp_path, "a1", 4, "2026-12-11T15:00:15.000Z")
+    _mark(tmp_path, "a2", 5, "2026-12-11T15:00:25.000Z")  # the ledger has 4 lines for a2
+    s = summarize(_write(tmp_path / "l.jsonl", DURABLE + ATTEMPT_1 + ATTEMPT_2), "devin-emr-5", tmp_path)
+    assert s["baseline"]["used"]["id"] == "a1"
+    assert s["baseline"]["ignored"] == [
+        {"id": "a2", "reason": "incomplete: done-marker counts 5 records, ledger has 4"}
+    ]
+
+
+def test_no_complete_attempt_means_no_savings(tmp_path, capsys):
+    ledger = _write(tmp_path / "l.jsonl", DURABLE + ATTEMPT_1)  # no marker at all
+    s = summarize(ledger, "devin-emr-5", tmp_path)
+    assert s["saved"] is None and s["naive"]["calls"] == 0
+    assert s["baseline"] == {"used": None, "ignored": [{"id": "a1", "reason": "incomplete: no done-marker"}]}
+    mod = _load_script("token_report")
+    assert mod.main(["--ledger", str(ledger), "--run-id", "devin-emr-5", "--baseline-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "no complete baseline for devin-emr-5" in out
+    assert "incomplete attempt a1 ignored (no done-marker)" in out
+    assert "Saved: n/a" in out and "%)" not in out
+
+
+def test_pre_attempt_lines_never_count(tmp_path):
+    legacy = [_naive(None, 1, "a", 5), _naive(None, 2, "a", 6)]
+    s = summarize(_write(tmp_path / "old.jsonl", DURABLE + legacy), "devin-emr-5", tmp_path)
+    assert s["saved"] is None and s["baseline"]["ignored"][0]["id"] is None
+
+
+def test_cli_says_which_attempt_it_used(tmp_path, capsys):
+    _mark(tmp_path, "a1", 4, "2026-12-11T15:00:15.000Z")
+    mod = _load_script("token_report")
+    ledger = _write(tmp_path / "l.jsonl", DURABLE + ATTEMPT_1 + ATTEMPT_2)
+    assert mod.main(["--ledger", str(ledger), "--run-id", "devin-emr-5", "--baseline-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "Naive baseline attempt a1 (finished 2026-12-11T15:00:15.000Z)." in out
+    assert "incomplete attempt a2 ignored (no done-marker)" in out
+
+
+def test_baseline_refuses_a_second_run_for_the_same_id(tmp_path, monkeypatch, capsys):
+    mod = _load_script("baseline_run")
+    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8111/v1")
+    ledger = _write(tmp_path / "l.jsonl", DURABLE + ATTEMPT_1)
+    before = ledger.read_text()
+    monkeypatch.setenv("LLM_LEDGER_PATH", str(ledger))
+    monkeypatch.setattr(mod, "prepare_data", lambda d: pytest.fail("must refuse before touching data"))
+    monkeypatch.setattr(mod, "_spawn", lambda *a, **k: pytest.fail("must refuse before spawning"))
+    assert mod.main(["--run-id", "devin-emr-5"]) != 0
+    assert capsys.readouterr().err.strip() == (
+        "baseline already recorded for devin-emr-5; use --replace to discard it and re-run"
+    )
+    assert ledger.read_text() == before
+
+
+def test_baseline_replace_starts_a_new_attempt_and_keeps_the_ledger(tmp_path, monkeypatch):
+    mod = _load_script("baseline_run")
+    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8111/v1")
+    ledger = _write(tmp_path / "l.jsonl", DURABLE + ATTEMPT_1)
+    before = ledger.read_text()
+    monkeypatch.setenv("LLM_LEDGER_PATH", str(ledger))
+    monkeypatch.setattr(mod, "prepare_data", lambda d: None)
+    spawned = []
+
+    def spawn(run_id, kill_after, attempt, n, answer_file=None):
+        spawned.append((attempt, n))
+        if answer_file:
+            answer_file.parent.mkdir(parents=True, exist_ok=True)
+            answer_file.write_text("done")
+        return 0
+
+    monkeypatch.setattr(mod, "_spawn", spawn)
+    assert mod.main(["--run-id", "devin-emr-5", "--replace", "--data-dir", str(tmp_path / "naive")]) == 0
+    (a, _), (b, _) = spawned
+    assert a == b != "a1" and [n for _, n in spawned] == [1, 2]
+    assert ledger.read_text() == before  # append-only: nothing discarded on disk
+    assert (tmp_path / "naive" / "baseline_done" / f"devin-emr-5.{a}.json").exists()
+
+
+def test_failed_run2_writes_no_marker(tmp_path, monkeypatch):
+    mod = _load_script("baseline_run")
+    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8111/v1")
+    monkeypatch.setenv("LLM_LEDGER_PATH", str(tmp_path / "none.jsonl"))
+    monkeypatch.setattr(mod, "prepare_data", lambda d: None)
+    monkeypatch.setattr(mod, "_spawn", lambda run_id, kill_after, attempt, n, answer_file=None: 1)
+    assert mod.main(["--run-id", "devin-emr-5", "--data-dir", str(tmp_path)]) == 1
+    assert list(tmp_path.glob("baseline_done/*.json")) == []
+
+
+def test_baseline_child_puts_the_attempt_in_its_boot_id(monkeypatch, tmp_path):
+    import src.agent
+    from src.contracts import LedgerRecord as LR
+
+    mod = _load_script("baseline_run")
+    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8111/v1")
+    monkeypatch.setenv("AGENT_ID", "devin")
+    monkeypatch.setenv("OPENAI_BASE_URL", "restored-after-the-test")
+    monkeypatch.setattr(src.agent, "configure_llm_routing", lambda **kw: None)
+    monkeypatch.setattr(src.agent, "build_agent", lambda: "agent")
+    monkeypatch.setattr(mod, "run_loop", lambda agent, run_id, max_iter: "the answer")
+    answer = tmp_path / "answer"
+    assert mod.child(RUN, 0, "a20261211T214500Z-abc123", 2, str(answer)) == 0
+    assert answer.read_text() == "the answer"
+    url = os.environ["OPENAI_BASE_URL"]
+    assert url == f"http://localhost:8111/c/naive/devin/{os.getpid()}/a20261211T214500Z-abc123__r2/v1"
+    boot = url.split("/")[-2]
+    rec = LR.model_validate({**json.loads(DURABLE[0].model_dump_json()), "segment": "naive", "boot_id": boot})
+    assert rec.baseline_attempt == "a20261211T214500Z-abc123"

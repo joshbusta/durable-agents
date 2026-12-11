@@ -198,3 +198,45 @@ def test_protocols_are_satisfied_by_fakes():
     assert len(emr.get_records(["P-003"])) == 1
     assert emr.find_by_write_key(key).write_key == key
     assert [e.id for e in log.find_matching("P-003", "MED-X", "E-004")] == ["E-004P"]
+
+
+# --- T-10c: LedgerRecord.baseline_attempt -------------------------------------------------
+
+
+def _ledger(**kw):
+    from src.contracts import LedgerRecord
+
+    base = {
+        "ts": "2026-12-11T15:00:00.000Z",
+        "run_id": "devin-emr-5",
+        "agent_id": "devin",
+        "pid": 1,
+        "boot_id": "b1",
+        "segment": "naive",
+        "mode": "mock",
+        "model": "mock",
+        "prompt_hash": "a" * 64,
+        "prompt_tokens": 1,
+        "completion_tokens": 1,
+        "usd": 0.0,
+    }
+    return LedgerRecord(**{**base, **kw})
+
+
+def test_ledger_record_baseline_attempt_is_optional_and_derived_from_naive_boot_ids():
+    from src.contracts import naive_boot_id
+
+    assert naive_boot_id("a1-x", 2) == "a1-x__r2"
+    assert _ledger().baseline_attempt is None  # older lines keep validating
+    assert _ledger(boot_id=naive_boot_id("a1-x", 1)).baseline_attempt == "a1-x"
+    assert _ledger(segment="durable", boot_id=naive_boot_id("a1-x", 1)).baseline_attempt is None
+    assert _ledger(boot_id="b1", baseline_attempt="given").baseline_attempt == "given"
+    assert "baseline_attempt" in _ledger().model_dump_json()
+
+
+@pytest.mark.parametrize("attempt,child", [("", 1), ("has_underscore", 1), ("a:b", 1), ("ok", 0)])
+def test_naive_boot_id_rejects_bad_parts(attempt, child):
+    from src.contracts import naive_boot_id
+
+    with pytest.raises(ValueError):
+        naive_boot_id(attempt, child)

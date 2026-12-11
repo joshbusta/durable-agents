@@ -5,7 +5,10 @@ replayed LLM activity never reaches the proxy, so it has no line. Per run_id and
   - re-run   = a call whose prompt_hash already appeared under an earlier boot_id (billed again)
   - replayed = a first-boot call whose prompt_hash never appears under a later boot_id
                (finished before the crash, billed once, not repeated after the restart)
-Backs `GET /tokens` (src/worker_api.py) and `scripts/token_report.py`.
+Naive lines are grouped by `baseline_attempt` (T-10c). Only the latest attempt with a valid done-marker
+(`<data-dir>/baseline_done/<run_id>.<attempt>.json`, ledger count cross-checked) counts: a repeated
+baseline is never summed, and savings are never computed from a partial run. Backs `GET /tokens` (src/worker_api.py) and
+`scripts/token_report.py`.
 """
 
 from __future__ import annotations
@@ -74,6 +77,61 @@ def side(records: Iterable[LedgerRecord]) -> dict:
     }
 
 
+DEFAULT_BASELINE_DIR = "data/naive"
+MARKER_DIR = "baseline_done"
+
+
+def default_baseline_dir() -> str:
+    return os.environ.get("BASELINE_DATA_DIR") or DEFAULT_BASELINE_DIR
+
+
+def marker_path(baseline_dir: str | Path, run_id: str, attempt: str) -> Path:
+    """`<data-dir>/baseline_done/<run_id>.<baseline_attempt>.json`, written by baseline_run after run 2 exits 0."""
+    return Path(baseline_dir) / MARKER_DIR / f"{run_id}.{attempt}.json"
+
+
+def _marker_problem(
+    baseline_dir: str | Path, run_id: str, attempt: str | None, ledger_count: int
+) -> tuple[str | None, dict]:
+    """(None, marker) if the attempt has a valid done-marker whose record count matches the ledger, else (why, {})."""
+    if attempt is None:
+        return "no attempt ID (pre-T-10c lines)", {}
+    try:
+        marker = json.loads(marker_path(baseline_dir, run_id, attempt).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return "no done-marker", {}
+    except (OSError, ValueError):
+        return "unreadable done-marker", {}
+    if not isinstance(marker, dict) or marker.get("run_id") != run_id or marker.get("baseline_attempt") != attempt:
+        return "done-marker is for another attempt", {}
+    if marker.get("ledger_records") != ledger_count:
+        return f"done-marker counts {marker.get('ledger_records')} records, ledger has {ledger_count}", {}
+    return None, marker
+
+
+def pick_attempt(
+    naive: list[LedgerRecord], run_id: str | None, baseline_dir: str | Path
+) -> tuple[list[LedgerRecord], dict]:
+    """The naive lines of the latest attempt with a valid done-marker (by its finished_at); never a partial run.
+    Returns them plus `{used: {id, finished_at} | None, ignored: [{id, reason}]}`."""
+    groups: dict[str | None, list[LedgerRecord]] = {}
+    for r in naive:
+        groups.setdefault(r.baseline_attempt, []).append(r)
+    complete, ignored = [], []
+    for attempt, recs in sorted(groups.items(), key=lambda kv: max(r.ts for r in kv[1])):
+        problem, marker = _marker_problem(baseline_dir, run_id or "", attempt, len(recs))
+        if problem:
+            ignored.append({"id": attempt, "reason": f"incomplete: {problem}"})
+        else:
+            complete.append((str(marker.get("finished_at", "")), attempt, recs))
+    if not complete:
+        return [], {"used": None, "ignored": ignored}
+    complete.sort(key=lambda c: c[0])
+    finished_at, attempt, recs = complete[-1]
+    ignored += [{"id": a, "reason": "superseded by a later complete attempt"} for _, a, _ in complete[:-1]]
+    return recs, {"used": {"id": attempt, "finished_at": finished_at}, "ignored": ignored}
+
+
 def _latest_run(records: list[LedgerRecord]) -> str | None:
     """The newest durable run in the ledger (else the newest run of any segment)."""
     for pool in ([r for r in records if r.segment == "durable"], records):
@@ -83,15 +141,21 @@ def _latest_run(records: list[LedgerRecord]) -> str | None:
     return None
 
 
-def summarize(ledger_path: str | Path | None = None, run_id: str | None = None) -> dict:
-    """`{run_id, durable, naive, saved, claim}`; each side `{calls, prompt_tokens, completion_tokens,
+def summarize(
+    ledger_path: str | Path | None = None, run_id: str | None = None, baseline_dir: str | Path | None = None
+) -> dict:
+    """`{run_id, durable, naive, saved, baseline, claim}`; each side `{calls, prompt_tokens, completion_tokens,
     tokens, usd, replayed, rerun, boots}`. `saved` (naive minus durable) is None until both sides have
-    calls. `run_id=None` picks the newest durable run in the ledger."""
+    calls. `naive` counts only the latest baseline attempt with a valid done-marker under `baseline_dir`
+    (default $BASELINE_DATA_DIR or data/naive); `baseline` says which, and which attempts were ignored.
+    `run_id=None` picks the newest durable run in the ledger."""
     records = read_records(ledger_path or default_ledger_path())
     run_id = run_id or _latest_run(records)
     mine = [r for r in records if r.run_id == run_id] if run_id else []
-    sides = {seg: side(r for r in mine if r.segment == seg) for seg in SEGMENTS}
-    durable, naive = sides["durable"], sides["naive"]
+    naive_recs, baseline = pick_attempt(
+        [r for r in mine if r.segment == "naive"], run_id, baseline_dir or default_baseline_dir()
+    )
+    durable, naive = side(r for r in mine if r.segment == "durable"), side(naive_recs)
     saved = None
     if durable["calls"] and naive["calls"]:
         tokens = naive["tokens"] - durable["tokens"]
@@ -101,7 +165,32 @@ def summarize(ledger_path: str | Path | None = None, run_id: str | None = None) 
             "usd": round(naive["usd"] - durable["usd"], 6),
             "pct": round(100 * tokens / naive["tokens"], 1) if naive["tokens"] else 0.0,
         }
-    return {"run_id": run_id, "durable": durable, "naive": naive, "saved": saved, "claim": CLAIM}
+    return {
+        "run_id": run_id,
+        "durable": durable,
+        "naive": naive,
+        "saved": saved,
+        "baseline": baseline,
+        "claim": CLAIM,
+    }
+
+
+def baseline_lines(s: dict) -> list[str]:
+    """Which naive baseline attempt the report used, and every attempt it ignored."""
+    b = s.get("baseline") or {"used": None, "ignored": []}
+    used = b["used"]
+    out = [
+        f"Naive baseline attempt {used['id']} (finished {used['finished_at']})."
+        if used
+        else f"no complete baseline for {s['run_id'] or 'this run'}"
+    ]
+    for ig in b["ignored"]:
+        label = ig["id"] or "(no attempt ID)"
+        if ig["reason"].startswith("incomplete"):
+            out.append(f"incomplete attempt {label} ignored ({ig['reason'].removeprefix('incomplete: ')})")
+        else:
+            out.append(f"older attempt {label} ignored ({ig['reason']})")
+    return out
 
 
 def headline(s: dict) -> str:
@@ -114,6 +203,6 @@ def headline(s: dict) -> str:
     tail = (
         f"Saved: {saved['tokens']:,} tokens (${saved['usd']:.4f}, {saved['pct']}%)."
         if saved
-        else f"Saved: n/a (the ledger needs both durable and naive calls for {s['run_id'] or 'a run'})."
+        else f"Saved: n/a (needs durable calls and a complete naive baseline for {s['run_id'] or 'a run'})."
     )
     return f"Durable resume: {part(s['durable'])}. Naive restart: {part(s['naive'])}. {tail}"

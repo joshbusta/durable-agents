@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from enum import Enum
 from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # --- Enums -------------------------------------------------------------------------
 
@@ -193,6 +193,17 @@ LEDGER_SEGMENTS = ("durable", "naive")
 LEDGER_MODES = ("mock", "live")
 # Path prefix the proxy requires on every call: <proxy root>/c/<segment>/<agent_id>/<pid>/<boot_id>/v1
 LEDGER_CALLER_PATH = "/c/{segment}/{agent_id}/{pid}/{boot_id}/v1"
+# A naive baseline child's boot_id is `<baseline_attempt>__r<n>` (T-10c), so its ledger lines carry the
+# attempt with no new proxy channel: LedgerRecord derives `baseline_attempt` from such a boot_id.
+BASELINE_ATTEMPT_SEP = "__r"
+_BASELINE_ATTEMPT_RE = re.compile(r"[A-Za-z0-9-]{1,48}")
+
+
+def naive_boot_id(attempt: str, child: int) -> str:
+    """boot_id for child `child` (1 = killed run, 2 = restart from zero) of baseline attempt `attempt`."""
+    if not _BASELINE_ATTEMPT_RE.fullmatch(attempt or "") or child < 1:
+        raise ValueError(f"invalid baseline attempt {attempt!r} / child {child!r}")
+    return f"{attempt}{BASELINE_ATTEMPT_SEP}{child}"
 
 
 class LedgerRecord(_Model):
@@ -221,6 +232,9 @@ class LedgerRecord(_Model):
       finished before the crash, billed once, not repeated after the restart.
     `usd` = tokens x `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` for live calls; 0.0 for mock calls,
     whose token counts are deterministic estimates, not billed usage.
+    `baseline_attempt` (optional, T-10c): which baseline run of this run_id a naive line belongs to.
+    Filled from a `naive_boot_id()` boot_id when not given; None for durable lines and older ledgers.
+    Re-running the baseline (`--replace`) starts a new attempt; reports count only the latest complete one.
     """
 
     ts: str  # ISO-8601 UTC with milliseconds, set by the proxy
@@ -235,6 +249,16 @@ class LedgerRecord(_Model):
     prompt_tokens: int = Field(ge=0)
     completion_tokens: int = Field(ge=0)
     usd: float = Field(ge=0)
+    baseline_attempt: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,48}$")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _attempt_from_boot_id(cls, data):
+        if isinstance(data, dict) and data.get("segment") == "naive" and not data.get("baseline_attempt"):
+            attempt, sep, child = str(data.get("boot_id", "")).rpartition(BASELINE_ATTEMPT_SEP)
+            if sep and child.isdigit() and _BASELINE_ATTEMPT_RE.fullmatch(attempt):
+                data = {**data, "baseline_attempt": attempt}
+        return data
 
 
 def prompt_hash(messages: Sequence[dict], tools: Sequence[dict] | None = None) -> str:

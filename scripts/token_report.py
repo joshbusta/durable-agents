@@ -1,6 +1,6 @@
 """Durable vs naive tokens/$ for one run, from the LLM ledger: `make token-report`.
 
-    uv run python scripts/token_report.py [--ledger data/llm_calls.devin.jsonl] [--run-id devin-emr-7] [--json]
+    uv run python scripts/token_report.py [--ledger data/llm_calls.devin.jsonl] [--run-id devin-emr-7] [--baseline-dir data/naive] [--json]
 
 The logic lives in src/token_report.py (also behind GET /tokens); `summarize` is re-exported here.
 """
@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dotenv import load_dotenv
 
-from src.token_report import default_ledger_path, headline, summarize
+from src.token_report import baseline_lines, default_ledger_path, headline, summarize
 
 __all__ = ["main", "render", "summarize"]
 
@@ -35,6 +35,7 @@ def render(s: dict) -> str:
             HEADER,
             _row("durable (resume)", s["durable"]),
             _row("naive (full restart)", s["naive"]),
+            *baseline_lines(s),
             "",
             headline(s),
             f"Durable resume: {s['claim']}.",
@@ -47,9 +48,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ledger", default=None, help="LLM ledger JSONL (default: $LLM_LEDGER_PATH)")
     ap.add_argument("--run-id", default=None, help="run to report (default: newest durable run in the ledger)")
+    ap.add_argument(
+        "--baseline-dir", default=None, help="baseline_run --data-dir (default: $BASELINE_DATA_DIR or data/naive)"
+    )
     ap.add_argument("--json", action="store_true", help="print summarize() as JSON")
     args = ap.parse_args(argv)
-    s = summarize(args.ledger or default_ledger_path(), args.run_id)
+    s = summarize(args.ledger or default_ledger_path(), args.run_id, args.baseline_dir)
     print(json.dumps(s, indent=2) if args.json else render(s))
     return 0
 
