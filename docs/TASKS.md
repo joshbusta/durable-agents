@@ -13,9 +13,16 @@ Task format:
 - Handoff: <what works / verify command / what's left / gotchas / Resume note>
 ```
 
-Layers: L1 baseline crash test · L2 own agent + tools · L3 Relate graph · L4 Nasiko proof + tokens-saved · L5 one stand-out feature (paper duplicate caught by check-then-write after a crash; then clinician approval) · L6 chaos controls, polish, rehearse.
+Layers: L1 baseline crash test · L2 own agent + tools · L3 Relate graph · L4 Nasiko proof + tokens-saved · L5 one stand-out feature (paper duplicate caught by check-then-write after a crash; then clinician approval) · L6 dashboard (chaos controls, status, tokens, provenance), polish, rehearse.
 
 Each layer ends with the crash test green and a git tag (`l1-green` … `l6-green`).
+
+**Worker API rule (L2 onward).** Every demo action (start/attach run, kill, EMR mode, add paper entry, approve) and every read the dashboard shows (health, run status, tokens, provenance) is an HTTP endpoint on the worker, listed in ARCHITECTURE §5b.
+- An endpoint whose backing task has not landed returns 501, not 404.
+- CLI scripts may stay, but must call the same function as the endpoint.
+- Only actions that must happen while the worker is down (restart, adding a paper entry while down) live on the supervisor (T-18).
+- The dashboard (T-15) talks HTTP only and never opens `.rl`, EMR or ledger files.
+- A task that backs an endpoint changes only that endpoint in `src/worker_api.py`.
 
 ## Critical path to a qualifying demo
 
@@ -29,16 +36,34 @@ At `l2-green` we have a qualifying Diagrid demo with our own domain. Everything 
 |---|---|---|
 | 12:15–12:45 | T-01 **L1 green** (needs human for `diagrid login`) | T-02 contracts |
 | 12:45–1:15 | prep T-04 (`src/crash.py`, dev yaml), start Docker, ask mentors Q1–Q3; review + merge-ready T-02 | T-02 → PR; start T-03 |
-| 1:15–2:30 | T-04 domain tools on stubs → `l2-green` | T-03 → T-06 (2nd session if available: T-05) |
+| 1:15–2:30 | T-04 domain tools on stubs → `l2-green`, then T-17 worker HTTP API | T-03 → T-06 (2nd session if available: T-05) |
 | 2:30–3:00 | T-07 Relate wiring → `l3-green` | finish T-06, then T-05 |
 | 3:00–4:00 | T-09 Nasiko, T-11 measure → `l4-green` | T-08, T-10 |
-| 4:00+ | T-13 stand-out → `l5-green`, T-16 rehearse → `l6-green`, T-14 stretch | T-12, T-15 |
+| 4:00+ | T-13 stand-out → `l5-green`, T-18 supervisor (optional), T-16 rehearse → `l6-green`, T-14 stretch | T-12, T-15 dashboard (can start earlier against mocks of §5b) |
 
-Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a checkpoint slips, cut from the end (T-14, T-15, then T-09 → fall back to the ledger + token report without Nasiko UI), never from the critical path.
+Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a checkpoint slips, cut from the end (T-14, T-18, T-15, then T-09 → fall back to the ledger + token report without Nasiko UI), never from the critical path. Without T-18, T-13 adds the paper duplicate with the T-12 CLI script.
 
 ## In Progress
 
 ## Ready (claimable, dependencies met)
+
+### T-17: Worker HTTP API (every demo action is an endpoint)
+- Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h
+- Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
+- Touches: src/worker_api.py (new `APIRouter`), src/app.py (one `include_router` line, plus `/health`), src/stubs.py (add-late-entry and provenance helpers), tests/test_worker_api.py, test.http
+- Contents: implements every worker endpoint in ARCHITECTURE §5b.
+  - `GET /health` → `{agent_id, pid}`.
+  - `GET /runs/{id}`: workflow status from `DaprWorkflowClient`, per-step status, and the last 20 `>>> TOOL` lines (kept in a ring buffer in the worker).
+  - `GET|POST /emr/mode`: reads/writes `<dir of EMR_PATH>/emr_mode.<AGENT_ID>`, the same file `MockEmr` reads (T-03). Rejects values outside `EmrMode`.
+  - `POST /paper-entries {entry_id}`: only IDs in `LATE_ENTRIES`. Adds to the stub log until T-07. Idempotent.
+  - `GET /provenance?run_id=`: rows shaped like the §6 provenance query, from the stub log until T-07.
+  - `GET /tokens` and `POST /approve`: return 501 with `{"pending": "T-11"}` / `{"pending": "T-14"}`.
+  - The endpoints add no LLM calls and leave the workflow untouched. They read and change state only through the same deps the tools use (`src/tools/deps.py`).
+- Acceptance:
+  - `make check`: `tests/test_worker_api.py` hits each endpoint with FastAPI TestClient, with the runner mocked. It covers 501 on `/tokens` and `/approve`, 422 on a bad mode or entry ID, and idempotent `/paper-entries`.
+  - `test.http` has one request per endpoint.
+  - The crash test still passes, and afterwards `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode` and `/provenance?run_id=cc-emr-<n>` return 200.
+- Handoff: _(empty)_
 
 ### T-01 (spec, claimed by cc, see In Progress)
 - Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h
@@ -125,6 +150,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - `src/app.py` reuses the `crash_test.py` endpoints (`/crash/run` attach-by-ID, `/crash/kill`). The prompt includes `run_id`, and tools validate it with `validate_run_id`.
   - Catalyst: `diagrid agent create emr-reconciler --wait`.
   - Leave `main.py` and `crash_test.py` unchanged.
+  - Worker API rule: T-04 ships `/crash/run` and `/crash/kill`. The rest of ARCHITECTURE §5b is T-17.
 - Acceptance:
   - `CRASH_AT=fetch_emr_state uv run diagrid dev run -f dev-emr.cc.yaml --approve`, then `curl -X POST localhost:8001/crash/run -H 'Content-Type: application/json' -d '{"id":"cc-emr-1","kill_after_seconds":5}'`. Restart, then re-issue.
   - `load_queue` lines do not reappear after the restart, and `fetch_emr_state` runs once more.
@@ -146,6 +172,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - `LLM_MODE=live` forwards the request to OpenAI with `OPENAI_API_KEY` and returns the real `usage`.
   - Every request that executes appends one line to `$LLM_LEDGER_PATH`: `{seq, ts, mode, model, prompt_tokens, completion_tokens, segment}`.
   - `POST /ledger/mark {label}` starts a new segment, e.g. `durable:pre-crash`, `durable:post-restart`, `baseline:run1`.
+  - Worker API rule: `/ledger/mark` stays on the proxy. The worker's `GET /tokens` (§5b) only **reads** `$LLM_LEDGER_PATH`, so keep the ledger line format stable. No extra proxy work.
 - Gotcha: the exact request shape the Diagrid runner sends is unverified. cc confirms it during T-04/T-07 and files a Request if it differs.
 - Acceptance: `make check`. The tests drive the server with the `openai` client against a full mock sequence for the fixture queue and assert ledger lines and segments.
 - Handoff: _(empty)_
@@ -169,9 +196,10 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-relate   | Est: 1h
 - Depends on: T-04, T-06 (and T-03)
-- Touches: src/tools/, src/app.py, src/stubs.py (delete)
+- Touches: src/tools/, src/app.py, src/worker_api.py (`/paper-entries`, `/provenance` only), src/stubs.py (delete)
 - Contents:
   - Replace the stubs with `RelateDowntimeLog` + `MockEmr`.
+  - Switch `/provenance` to the T-06 provenance query, and `/paper-entries` to `paper_entries.add_late_entry` (T-12).
   - Tools write the `Step`, `Decision`, `EmrWrite` and `Flag` nodes.
   - `write_entry` does check-then-write per ARCHITECTURE §5.
 - Acceptance:
@@ -193,14 +221,16 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
     - LLM calls, prompt and completion tokens, and $ (from `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK`)
     - tool executions replayed vs. re-run, counted from the `>>> TOOL` markers in the app log
   - Wording follows AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
+  - Expose `summarize(ledger_path, app_log_path=None) -> dict` (shape: `/tokens` in ARCHITECTURE §5b), importable from `scripts/token_report.py` or `src/llm_ledger/report.py`. The CLI prints from it, and the worker's `/tokens` (wired in T-11) returns it.
 - Acceptance: `make check`. `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints the comparison table.
 - Handoff: _(empty)_
 
 ### T-11: Measure durable vs. naive (real numbers)
 - Layer: L4   | Owner: cc   | Branch: cc/T-11-measure   | Est: 0.5h
 - Depends on: T-07, T-10 (T-09 too, if Nasiko is unblocked)
-- Touches: docs/TASKS.md (numbers in the handoff), RESUME_BULLETS.md (local, untracked)
+- Touches: docs/TASKS.md (numbers in the handoff), src/worker_api.py (`/tokens` only), RESUME_BULLETS.md (local, untracked)
 - Steps:
+  0. Wire `GET /tokens` to T-10's `summarize()`, replacing the 501.
   1. One live (`gpt-4o-mini`) durable crash run, `cc-emr-<n>`, through the proxy with ledger marks.
   2. One live baseline run.
   3. Run `make token-report`.
@@ -211,9 +241,10 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-12: Paper-duplicate scenario (injection + end-to-end offline test)
 - Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h
 - Depends on: T-06 (and T-03)
-- Touches: scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
+- Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
 - Contents:
-  - `inject_paper_duplicate.py` **refuses** to run if `localhost:$APP_PORT` answers, because Relate allows one writer per file. Otherwise it MERGEs `E-004P` (`late: true`) into `$RELATE_PATH`, and running it twice is a no-op.
+  - `src/paper_entries.py: add_late_entry(entry_id) -> bool` accepts only IDs in `fixtures.LATE_ENTRIES`. It MERGEs the entry (`late: true`) into `$RELATE_PATH` with a fresh connection, returns whether it was new, and a second call is a no-op. The worker's `/paper-entries` (T-07), the supervisor (T-18) and the script all call it (Worker API rule).
+  - `inject_paper_duplicate.py` is a thin CLI over `add_late_entry("E-004P")`. It **refuses** to run if `localhost:$APP_PORT` answers, because Relate allows one writer per file.
   - The offline test:
     1. reconcile(E-004) gives `STILL_NEEDED`.
     2. Inject `E-004P`.
@@ -228,8 +259,8 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: docs/DEMO.md (scenario section), test.http
 - Steps:
   1. Start with `CRASH_AT=write_entry:E-004`, run `cc-emr-<n>` with `kill_after_seconds`.
-  2. While the app is dead, run `uv run python scripts/inject_paper_duplicate.py`.
-  3. Restart.
+  2. While the app is dead, add E-004P from the dashboard. The dashboard routes the request to the supervisor's `POST /paper-entries` (T-18). Fallback without T-15/T-18: `uv run python scripts/inject_paper_duplicate.py`.
+  3. Restart with the same ID (supervisor `POST /worker/restart`, or by hand).
 - Acceptance:
   - After the restart, the `write_entry E-004` log shows `FLAGGED_DUPLICATE`.
   - The mock EMR has exactly one record per written entry and none for E-004.
@@ -238,27 +269,41 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Tag `l5-green`.
 - Handoff: _(empty)_
 
-### T-15: Chaos panel
-- Layer: L6   | Owner: devin   | Branch: devin/T-15-chaos-panel   | Est: 1.5h
-- Depends on: T-03, T-12
-- Touches: scripts/chaos_panel.py, src/chaos/, tests/test_chaos_panel.py
+### T-15: Dashboard (chaos controls + run status + tokens + provenance)
+- Layer: L6   | Owner: devin   | Branch: devin/T-15-dashboard   | Est: 2h
+- Depends on: the endpoint contract in ARCHITECTURE §5b only, so it can start now against mocks. A live smoke test needs T-17 merged. T-18 (supervisor) is optional.
+- Replaces the earlier "Chaos panel" spec. Under the Worker API rule, the dashboard no longer writes the mode file or runs scripts itself.
+- Touches: scripts/dashboard.py, src/dashboard/ (FastAPI app + `static/index.html`), tests/test_dashboard.py, Makefile (new `dashboard` target only)
 - Contents:
-  - A separate FastAPI process on `$CHAOS_PORT` serving one HTML page.
-  - Buttons:
-    - EMR up / down / flaky, which writes `data/emr_mode.<AGENT_ID>`
-    - Kill app (`POST localhost:$APP_PORT/crash/kill`)
-    - Inject paper duplicate (calls the T-12 script, which refuses while the app is alive)
-    - Approve (disabled placeholder until T-14)
-  - Shows the last 20 app-log `>>> TOOL` lines if given `--app-log`.
-  - Does not modify `src/app.py`.
-- Acceptance: `make check`. The tests use FastAPI TestClient with a mocked app port.
+  - A separate process: a small FastAPI app on `$CHAOS_PORT`. It serves one page and proxies, server-side, to `--worker` (default `http://localhost:$APP_PORT`) and an optional `--supervisor` (default `http://localhost:$SUPERVISOR_PORT`, ignored if unreachable), for `--run-id`. Proxying server-side avoids CORS and makes "worker down" testable.
+  - **HTTP only.** It never imports `src.app` or `src.tools` and never opens `.rl`, EMR or ledger files.
+  - Chaos buttons:
+    - Start / re-attach run (`POST /crash/run` with the same `--run-id`)
+    - Kill (`POST /crash/kill`)
+    - EMR up / down / flaky (`POST /emr/mode`)
+    - Add paper entry E-004P: goes to the worker if it is up, else to the supervisor's `POST /paper-entries` if reachable, else disabled with the hint "run scripts/inject_paper_duplicate.py".
+    - Approve: disabled while `/approve` returns 501.
+    - Restart worker: shown only when the supervisor is reachable (`POST /worker/restart`).
+  - Panels, polled about every 1s:
+    - Run status (`GET /runs/{id}`): workflow status, per-step status, last 20 `>>> TOOL` lines.
+    - Tokens durable vs naive (`GET /tokens`): calls, tokens, $, replayed vs re-run. Shows "pending" on 501. Uses AGENTS.md's wording ("no completed step is re-billed; only the interrupted step re-runs").
+    - Provenance table (`GET /provenance`): write_key, status, entry, entry source, decision, rule, approved_by.
+  - **Worker down:** when `GET /health` fails or takes longer than 1s, show a red "worker down" banner. Disable the buttons that need the worker. Keep the last-known panels, marked stale with the time of the last good read. Show the supervisor's worker state if it is reachable. Return to normal by itself when `/health` answers again.
+- Acceptance: `make check`. `tests/test_dashboard.py` uses TestClient, with the worker and supervisor mocked by `httpx.MockTransport`, and covers:
+  - worker up: all panels render
+  - worker unreachable: the "worker down" state, worker buttons disabled, stale panels kept
+  - paper entry routed to the supervisor while the worker is down
+  - 501 from `/tokens` and `/approve`
+
+  Marked "needs live smoke by cc" (done in T-16).
 - Handoff: _(empty)_
 
 ### T-16: Demo runbook, rehearsal, backup recording
 - Layer: L6   | Owner: cc   | Branch: cc/T-16-rehearsal   | Est: 1h
-- Depends on: T-13 (T-15 optional)
+- Depends on: T-13 (T-15 and T-18 optional)
 - Touches: docs/DEMO.md, Makefile (`demo-reset` stub line only)
 - Contents:
+  - The demo is driven from the dashboard (T-15) when it is available, with curl from `test.http` as the fallback. Live-smoke T-15 against the real worker here.
   - The 3-minute script:
     1. What it does.
     2. Kill.
@@ -268,6 +313,24 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - `make demo-reset` creates a fresh `data/memory.rl` and `data/emr.json` and seeds them.
   - Two full rehearsals on `cc-emr-<n>` and one backup screen recording.
 - Acceptance: two rehearsals pass end to end, and the recording file path is noted in the handoff. Tag `l6-green`.
+- Handoff: _(empty)_
+
+### T-18: Worker supervisor (optional)
+- Layer: L6   | Owner: cc   | Branch: cc/T-18-supervisor   | Est: 1h
+- Depends on: T-17 (and T-12 for `add_late_entry`)
+- Touches: scripts/supervisor.py, tests/test_supervisor.py, Makefile (new `supervisor` target only), .env.example (`SUPERVISOR_PORT`), AGENTS.md (one port-table row and the env var list: `SUPERVISOR_PORT` 8031 cc / 8131 devin / 8030 demo; via the PR, not direct to main)
+- Contents:
+  - An always-alive FastAPI process on `$SUPERVISOR_PORT`. It launches the worker (`diagrid dev run -f dev-emr.<agent>.yaml --approve`, with `.env` loaded) as a child process and keeps its pid.
+  - `GET /worker` → `{state: up|down|starting, pid, restarts}`. "up" means the worker's `/health` answers.
+  - `POST /worker/start` and `POST /worker/restart`. Before starting, it confirms the old pid has exited and `$APP_PORT` is free, because Relate allows one writer per file (AGENTS.md). It never starts a second worker.
+  - `POST /paper-entries {entry_id}`: calls `paper_entries.add_late_entry` **only while the worker is down**, and returns 409 while it is up.
+  - Optional flags:
+    - `--auto-restart-after N` (seconds after an unexpected exit)
+    - `--resume-id <id>`: after a restart, re-POSTs `/crash/run` with the same ID to attach
+  - The supervisor never calls an LLM and never touches workflow history.
+- Acceptance:
+  - `make check`, with the child process mocked in tests.
+  - Live run on `cc-emr-<n>` with `CRASH_AT=write_entry:E-004`: kill from the dashboard, add E-004P through the supervisor, restart through the supervisor. The run resumes with the same ID, `write_entry E-004` shows `FLAGGED_DUPLICATE`, and `make verify-graph` is clean.
 - Handoff: _(empty)_
 
 ## Blocked
@@ -289,7 +352,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-14: Clinician approval via custom workflow (stretch)
 - Layer: L5   | Owner: cc   | Branch: cc/T-14-approval   | Est: 2h
 - Depends on: T-13 · **Blocked on mentor question Q2.**
-- Touches: src/approval_workflow.py, src/app.py (`/approve`), src/graph/repo.py (`record_approval`; coordinate via Requests if T-06 is still open)
+- Touches: src/approval_workflow.py, src/worker_api.py (`/approve`, replacing the T-17 501), src/graph/repo.py (`record_approval`; coordinate via Requests if T-06 is still open)
 - Acceptance:
   - A parent workflow waits on `ctx.wait_for_external_event("approve")`.
   - Kill the app while it waits, then restart: it is still waiting, and nothing is re-billed.
