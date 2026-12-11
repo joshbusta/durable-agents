@@ -45,6 +45,30 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-10b: token_report + baseline_run on `LedgerRecord` (follow-up to T-10)
+- Layer: L4   | Owner: devin   | Branch: devin/T-10b-ledger-report   | Est: 1h   | Claimed: 14:00
+- Depends on: T-10 (merged, PR #11), the L4 contract (on main). The proxy side comes in cc's T-05b; build against `LedgerRecord` fixtures meanwhile.
+- Touches: src/llm_ledger/report.py, scripts/token_report.py, scripts/baseline_run.py, tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, docs/changes/devin-T-10b-ledger-report.md
+- Contents: read `LedgerRecord` lines instead of the old `{seq, segment-mark}` lines. Per run_id: **re-run** = a `prompt_hash` under ≥2 `boot_id`s; **replayed** = first-boot calls whose hash never reappears. Durable vs naive by `segment`. The baseline routes through the proxy with segment `naive`, using the same caller path as the worker (`/c/naive/<agent_id>/<pid>/<boot_id>/v1`; use the helper T-05b adds). Keep the `summarize()` shape for `/tokens` (T-11). Wording per AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
+- Acceptance: `make check`; `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints durable vs naive with re-run and replayed counts.
+- Status: started. Per the human (14:00), `src/llm_ledger/` is cc's now, so `summarize` moves to a new `src/token_report.py` (re-exported by `scripts/token_report.py`), and `src/llm_ledger/report.py` is left untouched (superseded).
+- Handoff: _(empty)_
+
+### T-11: Measure durable vs. naive (real numbers)
+- Layer: L4   | Owner: **devin** (report + `/tokens` wiring; reassigned by human 13:55)   | Branch: devin/T-11-measure   | Est: 0.5h   | Claimed: 14:00
+- Split: devin wires `/tokens` to `summarize()` and produces the report (after T-10b). **cc** runs the live durable crash run and the live baseline on the laptop (only cc can run Diagrid) and posts the ledger counts in TASKS.md.
+- Depends on: T-07, T-10 (T-09 too, if Nasiko is unblocked)
+- Touches: docs/TASKS.md (numbers in the handoff), src/worker_api.py (`/tokens` only), RESUME_BULLETS.md (local, untracked)
+- Steps:
+  0. Wire `GET /tokens` to T-10's `summarize()`, replacing the 501.
+  1. One live (`gpt-4o-mini`) durable crash run, `cc-emr-<n>`, through the proxy with ledger marks.
+  2. One live baseline run.
+  3. Run `make token-report`.
+  4. Record the measured calls, tokens, $ and recovery time in the handoff and update `RESUME_BULLETS.md` (check `.git/info/exclude` first).
+- Acceptance: the `make token-report` output is pasted into the handoff. Tag `l4-green`.
+- Status: devin part started on `devin/T-10b-ledger-report` (one PR with T-10b): `GET /tokens` → summarize (touches src/worker_api.py `/tokens` only, tests/test_worker_api.py). cc's live runs still to do.
+- Handoff: _(empty)_
+
 ### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
 - Layer: L5   | Owner: devin   | Branch: devin/T-21-write-timing   | Est: 1h   | Claimed: 13:45
 - Depends on: T-07, T-12 (merged). **Needs crash test by cc.**
@@ -92,14 +116,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Handoff: _(empty)_
 
 ## Ready (claimable, dependencies met)
-
-### T-10b: token_report + baseline_run on `LedgerRecord` (follow-up to T-10)
-- Layer: L4   | Owner: devin   | Branch: devin/T-10b-ledger-report   | Est: 1h
-- Depends on: T-10 (merged, PR #11), the L4 contract (on main). The proxy side comes in cc's T-05b; build against `LedgerRecord` fixtures meanwhile.
-- Touches: src/llm_ledger/report.py, scripts/token_report.py, scripts/baseline_run.py, tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, docs/changes/devin-T-10b-ledger-report.md
-- Contents: read `LedgerRecord` lines instead of the old `{seq, segment-mark}` lines. Per run_id: **re-run** = a `prompt_hash` under ≥2 `boot_id`s; **replayed** = first-boot calls whose hash never reappears. Durable vs naive by `segment`. The baseline routes through the proxy with segment `naive`, using the same caller path as the worker (`/c/naive/<agent_id>/<pid>/<boot_id>/v1`; use the helper T-05b adds). Keep the `summarize()` shape for `/tokens` (T-11). Wording per AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
-- Acceptance: `make check`; `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints durable vs naive with re-run and replayed counts.
-- Handoff: _(empty)_
 
 ### T-01 (spec, claimed by cc, see In Progress)
 - Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h
@@ -259,20 +275,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Wording follows AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
   - Expose `summarize(ledger_path, app_log_path=None) -> dict` (shape: `/tokens` in ARCHITECTURE §5b), importable from `scripts/token_report.py` or `src/llm_ledger/report.py`. The CLI prints from it, and the worker's `/tokens` (wired in T-11) returns it.
 - Acceptance: `make check`. `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints the comparison table.
-- Handoff: _(empty)_
-
-### T-11: Measure durable vs. naive (real numbers)
-- Layer: L4   | Owner: **devin** (report + `/tokens` wiring; reassigned by human 13:55)   | Branch: devin/T-11-measure   | Est: 0.5h
-- Split: devin wires `/tokens` to `summarize()` and produces the report (after T-10b). **cc** runs the live durable crash run and the live baseline on the laptop (only cc can run Diagrid) and posts the ledger counts in TASKS.md.
-- Depends on: T-07, T-10 (T-09 too, if Nasiko is unblocked)
-- Touches: docs/TASKS.md (numbers in the handoff), src/worker_api.py (`/tokens` only), RESUME_BULLETS.md (local, untracked)
-- Steps:
-  0. Wire `GET /tokens` to T-10's `summarize()`, replacing the 501.
-  1. One live (`gpt-4o-mini`) durable crash run, `cc-emr-<n>`, through the proxy with ledger marks.
-  2. One live baseline run.
-  3. Run `make token-report`.
-  4. Record the measured calls, tokens, $ and recovery time in the handoff and update `RESUME_BULLETS.md` (check `.git/info/exclude` first).
-- Acceptance: the `make token-report` output is pasted into the handoff. Tag `l4-green`.
 - Handoff: _(empty)_
 
 ### T-12 (spec, done, see Done): Paper-duplicate scenario (injection + end-to-end offline test)
