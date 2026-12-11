@@ -5,10 +5,11 @@ workflow code, and reads the ledger read-only. Under `$NASIKO_URL/api`:
   POST /flows                      {flow_id, title, session_id: run_id}
   POST /flows/{flow_id}/steps      one per durable LedgerRecord of the run, in ts order:
                                    agent_name "llm:<model>", depth = boot index (0, 1, ...),
-                                   input_summary "boot <n> · hash <12> · <prompt>/<completion> tok · $<usd>[ · RE-RUN]"
+                                   input_summary "done · boot <n> · hash <12> · <prompt>/<completion> tok · $<usd>[ · RE-RUN]"
   POST /flows/{flow_id}/complete   {status, total_tokens_used, total_cost_usd, total_invocations}
 Re-run and totals come from src/token_report.py (`annotate`, `side`). Nasiko steps take no token field, so
-per-call tokens live in the step text and the totals on the flow.
+per-call tokens live in the step text and the totals on the flow. Steps can only be added (Nasiko stores them as
+`running`, with no route to finish one), so each step text starts with "done ·" and the flow is completed.
 
 `flow_id` = "durable-agents-<run_id>", so publishing again never makes a second flow. The Flows API has no
 update: a finished (or timed-out) flow is skipped; a still-running one (an earlier publish died midway) gets
@@ -51,7 +52,9 @@ def run_records(records: Iterable[LedgerRecord], run_id: str) -> list[LedgerReco
 
 
 def step_summary(r: LedgerRecord, boot: int, rerun: bool) -> str:
-    text = f"boot {boot} · hash {r.prompt_hash[:12]} · {r.prompt_tokens}/{r.completion_tokens} tok · ${r.usd:.6f}"
+    text = (
+        f"done · boot {boot} · hash {r.prompt_hash[:12]} · {r.prompt_tokens}/{r.completion_tokens} tok · ${r.usd:.6f}"
+    )
     return text + " · RE-RUN" if rerun else text
 
 
