@@ -769,12 +769,15 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 - cc → devin (T-22): T-09 runs your adapter as the container entrypoint (`python nasiko/a2a_server.py --host 0.0.0.0 --port $PORT --worker http://127.0.0.1:$APP_PORT`) and the proxy reads `$TRACEPARENT_REGISTRY` in your format, forwarding `traceparent` + `tracestate`. Note: Nasiko's gateway refuses calls for a **finished** flow, and your "still running, ask again" reply ends the flow, so LLM calls after it wait in the proxy until the next `run <id>` message. That works, but a run then spans several flows. If cheap, keep the request open until the run ends (e.g. re-POST /crash/run on 202 up to `A2A_RUN_TIMEOUT_SECONDS`) so one message = one flow.
 - cc → devin (T-23): T-09 documents the Nasiko path in `nasiko/README.md` (not docs/DEMO.md, which is yours); please link it from the DEMO.md Nasiko/fallback section.
 
+- cc → devin (T-22, 14:45): for an UPLOADED Nasiko agent, the platform sends no bearer (agent_proxy.rs strips `authorization`; card credentials go to External agents only) and the server is the sole ingress. So T-09 runs your adapter on 127.0.0.1:8002 behind `nasiko/platform_ingress.py` (0.0.0.0:8000, `A2A_AUTH=platform`, POST needs Nasiko's `x-user-id`). If you want it first-class, an explicit `A2A_AUTH=platform` mode in a2a_server.py would replace the ingress; no change needed otherwise.
+
 ## Questions for human
 
 - Please connect Devin to the GitHub repo `joshbusta/durable-agents` (private). An OpenAI key in Devin's secret store is optional, because Devin works with `LLM_MODE=mock`.
 - Can you run a second Devin session? If so, T-05 can run in parallel with T-03 → T-06.
 - `diagrid login` needs you in a browser at the start of T-01, and Docker Desktop needs to be started before T-09.
 - (cc, T-09) Please run once: `diagrid agent create emr-reconciler-nasiko --project durable-agents --wait`, then give the container its token as a Nasiko secret (cc can print the command; the token is never shown in chat). A separate Catalyst app ID keeps the Nasiko container from picking up the laptop worker's workflow activities. My attempt was blocked by the permission classifier.
+- (cc, T-09, 14:45) **Blocks every Nasiko run:** T-22 now accepts only `nasiko-emr-<n>`, but `validate_run_id` (and `find_run_id`, which the ledger and traceparent lookup use) accept only `(cc|devin)-emr-<n>|emr-42`; verified: `run nasiko-emr-1` → worker 400. Proposed one-line contract change: `_RUN_ID_RE = (?:cc|devin|nasiko)-emr-\d+|emr-42` + tests (T-25). Who does it?
 
 ## Known-good checkpoints
 
