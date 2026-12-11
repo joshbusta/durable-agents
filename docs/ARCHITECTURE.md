@@ -50,7 +50,8 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 ## 5. Execution flow (target)
 
 ```
-POST /crash/run {id: run_id, kill_after_seconds?}   (CRASH_AT picks where the slow point + self-kill are armed)
+POST /crash/run {id: run_id, kill_after_seconds?}   (CRASH_AT picks where the slow point + self-kill are armed;
+                                                      the self-kill runs on the tool's own thread, before its side effect, T-21)
   └─ runner (durable workflow, instance ID = run_id)
      ├─ activity: LLM turn
      ├─ activity: load_queue(run_id)           fast  → MERGE Run, Step; returns entry IDs only
@@ -58,7 +59,8 @@ POST /crash/run {id: run_id, kill_after_seconds?}   (CRASH_AT picks where the sl
      ├─ activity: fetch_emr_state(run_id)      SLOW  → mock EMR read (flaky-able); L2 crash window
      ├─ activity: reconcile_entry(run_id, E-n) ×N    → rules.reconcile(); MERGE Decision
      ├─ activity: write_entry(run_id, E-n)     ×N    → check-then-write:
-     │      1. EMR record with write_key exists?          → ALREADY_WRITTEN (return recorded result)
+     │      1. EMR record with write_key exists?          → ALREADY_WRITTEN (return recorded result), but still re-read
+     │         the downtime log: a late paper duplicate/conflict → MERGE an OPEN Flag (post-hoc, T-21); the write stays
      │      2. re-read EMR + downtime log (rules, no LLM)
      │      3. paper duplicate / contradiction found?     → MERGE Flag, FLAGGED_* (never auto-resolved)
      │      4. else write EMR once, MERGE EmrWrite{status: DONE}
@@ -158,7 +160,7 @@ src/llm_ledger/       # OpenAI-compatible mock/passthrough proxy + JSONL ledger
 src/graph/            # relate connection (conn), DowntimeLog repo (MERGE-only), seed, queries (provenance, duplicate report)
 src/tools/            # @tool wrappers, one file per tool (+ deps.py: the one place backends are wired; retry.py; _common.py)
 src/agent.py          # build_agent(), configure_llm_routing() (LLM_BASE_URL -> OPENAI_BASE_URL)
-src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py)
+src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py); the kill fires inside slow_point(), so never after the side effect
 src/app.py            # runner + /crash/run, /crash/kill (+ /approve, stretch)
 src/tracing.py        # Tracer interface (Noop / JSONL / Nasiko)
 src/worker_api.py     # §5b endpoints (APIRouter mounted by app.py)
