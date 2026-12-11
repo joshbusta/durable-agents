@@ -10,10 +10,10 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 
 | Component | Role | Status |
 |---|---|---|
-| CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on the real `MockEmr` + `src.rules` + `src.fixtures` (T-07 phase 1); downtime log is an in-memory stand-in until T-06 |
+| CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on the real `MockEmr` + `src.rules` + `RelateDowntimeLog` (T-07); crash test green with exactly-once writes and a clean graph (`cc-emr-4`) |
 | `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [built] `src/app.py`, app ID `emr-reconciler`; crash test green (`cc-emr-1`) |
 | Diagrid Catalyst | Stores workflow history in the cloud (code, graph and EMR stay local) | [built] project `durable-agents`, agents `venue-scout` (L1) and `emr-reconciler` |
-| Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [built] `src/graph/` (T-06): `RelateDowntimeLog`, seed, provenance, `make verify-graph`; wired into tools in T-07 |
+| Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [built] `src/graph/` (T-06): `RelateDowntimeLog`, seed, provenance, `make verify-graph`; the tools' downtime log since T-07 phase 2 |
 | Mock EMR (`src/emr_mock.py`, JSON file at `$EMR_PATH`) | The "external system" we write to. Mode switch `up` / `down` / `flaky` (flaky = first 2 calls fail, then succeed) | [built] T-03; wired into tools in T-07 |
 | Rules (`src/rules.py`) | Pure functions: `reconcile()` and `check_before_write()`. No LLM, zero tokens | [built] T-03; wired into tools in T-07 |
 | LLM proxy + ledger (`src/llm_ledger/`) | OpenAI-compatible endpoint. `LLM_MODE=mock`: scripted, deterministic, free. `live`: passes through to OpenAI. Writes one JSONL line per call that **actually executes**, so replayed calls never appear | [planned] |
@@ -81,8 +81,8 @@ Every demo action and every read the dashboard needs is an HTTP endpoint on the 
 | `POST /crash/kill` | — | `os._exit(1)` | T-04 (built) |
 | `GET /runs/{id}` | — | `{id, status, steps: [{step, status}], tool_log: [last 20 ">>> TOOL" lines]}`. Status comes from `DaprWorkflowClient` | T-17 |
 | `GET /emr/mode`, `POST /emr/mode` | `{mode: up\|down\|flaky}` | `{mode}`. Reads/writes T-03's mode file `<dir of EMR_PATH>/emr_mode.<AGENT_ID>` | T-17 |
-| `POST /paper-entries` | `{entry_id}`, only IDs in `fixtures.LATE_ENTRIES` (synthetic, no free text) | `{entry_id, added: bool}`. Idempotent MERGE via `paper_entries.add_late_entry` | T-17 on stubs; T-07 Relate; T-12 shared function |
-| `GET /provenance` | `?run_id=` | Rows of the §6 provenance query | T-17 on stubs; T-07 Relate |
+| `POST /paper-entries` | `{entry_id}`, only IDs in `fixtures.LATE_ENTRIES` (synthetic, no free text) | `{entry_id, added: bool}`. Idempotent MERGE via `paper_entries.add_late_entry` | T-17 (on Relate; stubs are gone since T-07 phase 2); T-12 shared function |
+| `GET /provenance` | `?run_id=` | Rows of the §6 provenance query | T-17 (`src.graph.queries.provenance`) |
 | `GET /tokens` | `?run_id=` | `{durable: {...}, naive: {...}}`, each `{calls, prompt_tokens, completion_tokens, usd, replayed, rerun}`. Reads `$LLM_LEDGER_PATH` (and the baseline segments) read-only via `token_report.summarize` | 501 until T-10 + T-11 |
 | `POST /approve` | `{write_key, approver}` | Approval recorded | 501 until T-14 |
 
@@ -151,7 +151,6 @@ src/emr_mock.py       # JSON-file mock EMR with up/down/flaky
 src/llm_ledger/       # OpenAI-compatible mock/passthrough proxy + JSONL ledger
 src/graph/            # relate connection (conn), DowntimeLog repo (MERGE-only), seed, queries (provenance, duplicate report)
 src/tools/            # @tool wrappers, one file per tool (+ deps.py: the one place backends are wired; retry.py; _common.py)
-src/stubs.py          # TEMPORARY in-memory downtime log (over src/fixtures.py) until T-07 phase 2 / T-06
 src/agent.py          # build_agent(), configure_llm_routing() (LLM_BASE_URL -> OPENAI_BASE_URL)
 src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py)
 src/app.py            # runner + /crash/run, /crash/kill (+ /approve, stretch)
@@ -181,3 +180,4 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 - 2026-12-11: T-03 (devin): `src/fixtures.py`, `src/rules.py`, `src/emr_mock.py`. `rules.reconcile(entry, emr_records, run_id)` takes `run_id` because `ReconcileResult` needs `run_id`/`decision_id`. Rule IDs `R1_ALREADY_IN_EMR` / `R2_DISCONTINUED_IN_EMR` / `R3_DOSE_MISMATCH_IN_EMR` / `R4_NOT_IN_EMR`. `MockEmr` seeds itself from `fixtures.EMR_RECORDS` when `$EMR_PATH` is missing; agent-written record IDs are `EMR-<write_key>` (`emr_mock.record_from_entry`).
 - 2026-12-11: T-06 (devin): `src/graph/` + `scripts/seed_graph.py` / `verify_graph.py`; adds `relate-db==1.6.0`. `DowntimeEntry` patient/encounter come from `(Patient)-[:HAS_ENCOUNTER]->(Encounter)<-[:FOR_ENCOUNTER]-(DowntimeEntry)`. `list_queue` returns non-late entries only; late ones are added with `repo.upsert_entry` (for T-12) and seen only by `find_matching`. `EmrWrite` also stores `outcome` and `flag_id`; status maps WRITTEN/ALREADY_WRITTEN→DONE, FLAGGED_*→FLAGGED, SKIPPED_DONE→SKIPPED. `Flag.status` is set to OPEN only on create. Provenance query takes an optional `$run_id` filter.
 - 2026-12-11: T-07 phase 1: tools run on the real JSON `MockEmr` (EMR writes now survive crashes), `src.rules` and `src.fixtures`; agent record IDs are `EMR-<write_key>`. The prompt now requires `write_entry` for every entry, because the LLM had skipped it for DONE_ON_PAPER (cc).
+- 2026-12-11: T-07 phase 2: `build_deps()` uses `RelateDowntimeLog` at `$RELATE_PATH` (default `data/memory.<AGENT_ID>.rl`); `src/stubs.py` deleted. The dev yamls set `RELATE_PATH`/`EMR_PATH` explicitly (demo: `data/memory.rl`, `data/emr.json`). Seed the graph before a run (`make seed`): `list_queue` reads it (cc).

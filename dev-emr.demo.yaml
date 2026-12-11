@@ -10,3 +10,5 @@ apps:
     env:
       APP_PORT: "8000"
       AGENT_ID: "demo"
+      RELATE_PATH: "data/memory.rl"
+      EMR_PATH: "data/emr.json"
