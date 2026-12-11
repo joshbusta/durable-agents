@@ -43,6 +43,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: Makefile, .env.example, .gitignore, data/.gitkeep, pyproject.toml, uv.lock, tests/test_smoke.py
 - Status: started; full spec under Ready → moved here.
 
+### T-02: ★ Shared contracts (`src/contracts.py`)
+- Layer: L2   | Owner: devin   | Branch: devin/T-02-contracts   | Est: 1h   | Claimed: 12:24
+- Touches: src/__init__.py, src/contracts.py, tests/test_contracts.py, docs/ARCHITECTURE.md (changelog line only)
+- Status: started; full spec under Ready → moved here.
+
 ## Ready (claimable, dependencies met)
 
 ### T-01 (spec, claimed by cc, see In Progress)
@@ -69,7 +74,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Tag `l1-green` on main and add it to "Known-good checkpoints".
 - Handoff: _(empty)_
 
-### T-02: ★ Shared contracts (`src/contracts.py`): FIRST devin task
+### T-02 (spec, claimed by devin, see In Progress): ★ Shared contracts (`src/contracts.py`)
 - Layer: L2   | Owner: devin   | Branch: devin/T-02-contracts   | Est: 1h
 - Depends on: none to start. Merges after `l1-green`, and must merge before T-03…T-06 merge.
 - Touches: src/__init__.py, src/contracts.py, tests/test_contracts.py, docs/ARCHITECTURE.md (changelog line only)
