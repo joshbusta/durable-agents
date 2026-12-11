@@ -62,7 +62,7 @@ DEFAULT_READ_TIMEOUT = "150"
 DEFAULT_MAX_RUNS_PER_HOUR = "10"
 DEFAULT_RUN_WAIT_SECONDS = "120"
 POLL_SECONDS = 2.0
-_WAITING = {"RUNNING", "PENDING", "SUSPENDED", "NOT_FOUND", "UNKNOWN"}
+_WAITING = {"RUNNING", "PENDING", "SUSPENDED", "UNKNOWN"}
 _clock, _sleep = time.monotonic, time.sleep
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -224,7 +224,9 @@ def do_run(client: httpx.Client, run_id: str, limiter: RunLimiter | None = None,
             down = None
             if s.status_code != 200 or s.json().get("status") in _WAITING:
                 continue
-            r = _post_run(client, run_id, deadline)  # finished: re-attach returns its result at once
+            # Final: re-attach returns the result at once. NOT_FOUND: the first POST never reached the worker
+            # (it restarted first), so submit it now; the worker attaches instead if the run does exist.
+            r = _post_run(client, run_id, deadline)
         except httpx.TransportError as e:
             down = e
             continue

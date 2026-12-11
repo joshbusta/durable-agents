@@ -488,3 +488,19 @@ def test_run_sent_while_the_worker_restarts_waits_for_it(make, fake_time, monkey
     )
     assert reply_text(send(_wait_client(script, monkeypatch), f"run {RUN}")) == f"{RUN} completed.\ndone"
     assert fake_time[0] == a2a.POLL_SECONDS
+
+
+def test_run_lost_in_a_restart_is_submitted_again(make, fake_time, monkeypatch):
+    script = Script(
+        {
+            ("GET", f"/runs/{RUN}"): [
+                (200, {"status": "NOT_FOUND"}),  # rate-limit check: a new run
+                httpx.ConnectError("refused"),
+                (200, {"status": "NOT_FOUND"}),  # back up, but our POST never arrived
+                (200, {"status": "COMPLETED"}),
+            ],
+            ("POST", "/crash/run"): [httpx.ConnectError("refused"), (202, {}), (200, {"result": "done"})],
+        }
+    )
+    assert reply_text(send(_wait_client(script, monkeypatch), f"run {RUN}")) == f"{RUN} completed.\ndone"
+    assert [m for m, _ in script.seen].count("POST") == 3
