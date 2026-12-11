@@ -53,17 +53,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/22. T-09 is stacked on it (merged in, not rebased).
 - Handoff (cc, 14:52): Works: `_RUN_ID_RE = (?:cc|devin|nasiko)-emr-\d+|emr-42` in contracts + the mock LLM's copy; old forms unchanged. Verify: `make check` (211 on the branch). Live: the T-09 stand-in ran `nasiko-emr-1` end to end on Catalyst app ID `emr-reconciler-nasiko` (crash + resume, 1 re-run, 0 duplicates). Gotcha: `nasiko-emr-1` is now a finished instance on that app ID; start real Nasiko runs at `nasiko-emr-2`.
 
-### T-24: Judge-facing README (human, 14:12)
-- Layer: L6   | Owner: devin   | Branch: devin/T-24-readme   | Est: 30m   | Claimed: 14:51
-- Touches: README.md, docs/changes/devin-T-24-readme.md
-- Spec (human): pitch, the four sponsor tools and why, "resume, then check before every write", honest claims pointing to `make token-report`, the §6b synthetic-data note, quickstart, credit to the Diagrid quickstart.
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/21.
-- Handoff (devin, 15:05):
-  - Works: README for judges: pitch, resume-then-check, sponsor-tool table, claims + `make token-report` evidence, §6b note (explicitly not a compliance claim), offline + live quickstart, Diagrid quickstart credit.
-  - Verify: run the offline quickstart block in README (seed, verify-graph, token-report on the fixture); `make check` (199 passed).
-  - Left (cc/human): update the Nasiko row once T-09 lands (now "in progress"); paste live T-11 numbers if you want them in the README (only `cc-emr-7` counts are quoted). README links docs/DEMO.md (#20) and nasiko/ (#19).
-  - Resume note: Wrote the judge-facing README that states only measured, honest durability claims backed by a reproducible token-report command.
-
 ### T-09: Nasiko integration (**required**, human decision 14:10)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1.5h   | Claimed: 13:41, re-scoped 14:10
 - Depends on: T-05b (merged). Needs Docker Desktop.
@@ -350,6 +339,17 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-24: Judge-facing README (human, 14:12)
+- Layer: L6   | Owner: devin   | Branch: devin/T-24-readme   | Est: 30m   | Claimed: 14:51
+- Touches: README.md, docs/changes/devin-T-24-readme.md
+- Spec (human): pitch, the four sponsor tools and why, "resume, then check before every write", honest claims pointing to `make token-report`, the §6b synthetic-data note, quickstart, credit to the Diagrid quickstart.
+- Status: **Merged** (PR #21): https://github.com/joshbusta/durable-agents/pull/21. Update the README's Nasiko line once cc lands T-09.
+- Handoff (devin, 15:05):
+  - Works: README for judges: pitch, resume-then-check, sponsor-tool table, claims + `make token-report` evidence, §6b note (explicitly not a compliance claim), offline + live quickstart, Diagrid quickstart credit.
+  - Verify: run the offline quickstart block in README (seed, verify-graph, token-report on the fixture); `make check` (199 passed).
+  - Left (cc/human): update the Nasiko row once T-09 lands (now "in progress"); paste live T-11 numbers if you want them in the README (only `cc-emr-7` counts are quoted). README links docs/DEMO.md (#20) and nasiko/ (#19).
+  - Resume note: Wrote the judge-facing README that states only measured, honest durability claims backed by a reproducible token-report command.
 
 ### T-23: Demo runbook + reset (human, 14:12)
 - Layer: L5   | Owner: devin   | Branch: devin/T-23-demo-runbook   | Est: 1h   | Claimed: 14:36
