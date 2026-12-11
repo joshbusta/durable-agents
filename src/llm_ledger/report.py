@@ -104,11 +104,13 @@ def summarize(
     baseline_log_path: str | os.PathLike[str] | None = None,
     run_id: str | None = None,
 ) -> dict:
-    """`{durable, naive, saved, claim}`; durable/naive are `{calls, prompt_tokens, completion_tokens, usd,
+    """`{durable, naive, saved, claim}`; saved is None until both sides have calls; durable/naive are `{calls, prompt_tokens, completion_tokens, usd,
     replayed, rerun, segments}` (replayed/rerun are None without the matching log)."""
     price_in, price_out = _prices()
     lines = read_ledger(ledger_path or default_ledger_path())
     durable = _side(lines, "durable", app_log_path, run_id, price_in, price_out)
     naive = _side(lines, "baseline", baseline_log_path, None, price_in, price_out)
-    saved = {k: round(naive[k] - durable[k], 6) for k in ("calls", "prompt_tokens", "completion_tokens", "usd")}
+    saved = None  # only meaningful once both the durable and the naive run are in the ledger
+    if durable["calls"] and naive["calls"]:
+        saved = {k: round(naive[k] - durable[k], 6) for k in ("calls", "prompt_tokens", "completion_tokens", "usd")}
     return {"durable": durable, "naive": naive, "saved": saved, "claim": CLAIM}

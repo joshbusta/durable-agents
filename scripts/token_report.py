@@ -33,7 +33,10 @@ def render(s: dict) -> str:
     for label, side in (("durable (resume)", s["durable"]), ("naive (full restart)", s["naive"])):
         out.append(_row(label, side))
         out += [_row(f"  {name}", {**seg, "replayed": "", "rerun": ""}) for name, seg in side["segments"].items()]
-    out.append(_row("saved by durability", {**s["saved"], "replayed": "", "rerun": ""}))
+    if s["saved"]:
+        out.append(_row("saved by durability", {**s["saved"], "replayed": "", "rerun": ""}))
+    else:
+        out.append("saved by durability     n/a: needs both durable:* and baseline:* segments in the ledger")
     out.append(f"\nDurable resume: {s['claim']}.")
     return "\n".join(out)
 

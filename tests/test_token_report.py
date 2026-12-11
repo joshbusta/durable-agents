@@ -100,7 +100,7 @@ def test_summarize_with_logs_and_torn_line(tmp_path):
 
 def test_missing_ledger_is_all_zero(tmp_path):
     s = summarize(tmp_path / "nope.jsonl")
-    assert s["durable"]["calls"] == s["naive"]["calls"] == 0 and s["saved"]["usd"] == 0
+    assert s["durable"]["calls"] == s["naive"]["calls"] == 0 and s["saved"] is None
 
 
 def test_cli_prints_the_comparison_table():
