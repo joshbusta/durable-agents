@@ -62,6 +62,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: L5   | Owner: devin   | Branch: devin/T-27-preflight   | Est: 0.5h   | Claimed: 15:35
 - Touches: scripts/preflight.py (new), Makefile (`preflight` line only), tests/test_preflight.py (new), docs/changes/devin-T-27-preflight.md
 - Spec (human): read-only pre-demo check, pass/fail for: worker /health, LLM proxy up, ledger path writable, demo graph seeded, EMR mode = up, emr-42 not already used (via the worker API), dashboard reachable, NASIKO_URL reachable.
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/24.
+- Handoff (devin, 15:50):
+  - Works: `make preflight` prints PASS/FAIL for the 8 checks, exit 1 if any fails. GET only, creates no file, demo defaults (`data/`, 8000/8010/8020, `emr-42`), `.env` not read. Also FAILs if the proxy's `/health` reports a ledger other than `data/llm_calls.jsonl`.
+  - Verify: `make check`, `uv run pytest -q tests/test_preflight.py` (7).
+  - Gotchas: with the worker up, "graph seeded" only proves `data/memory.rl` exists (the worker holds the only connection); with it down, the emr-42 check FAILs as "cannot check". So run it once with everything up, after `make demo-reset`. `NASIKO_URL` must be exported in that shell.
+  - Live check by cc: run `make preflight` on the laptop before the rehearsal with worker, proxy and dashboard up; expect 8/8.
+  - Resume note: Added a one-command read-only pre-demo gate (8 PASS/FAIL checks over worker, proxy, ledger, graph, EMR, demo run ID, dashboard, Nasiko), covered by 7 offline tests.
 
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
 - Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
