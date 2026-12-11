@@ -47,7 +47,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ### T-06: Relate graph: connection, MERGE-only repo, seed, verify-graph, provenance
 - Layer: L3   | Owner: devin   | Branch: devin/T-06-relate-graph   | Est: 2h   | Claimed: 12:45
-- Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only)
+- Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only), pyproject.toml + uv.lock (add `relate-db` only)
 - Status: started. Full spec under Backlog.
 
 ## Ready (claimable, dependencies met)
@@ -185,7 +185,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-06 (spec, claimed by devin, see In Progress): Relate graph: connection, MERGE-only repo, seed, verify-graph, provenance
 - Layer: L3   | Owner: devin   | Branch: devin/T-06-relate-graph   | Est: 2h
 - Depends on: T-03 (fixtures)
-- Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only)
+- Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only), pyproject.toml + uv.lock (add `relate-db` only)
 - Contents:
   - `src/graph/conn.py`: `connect()` opens a fresh `relate.connect(os.environ["RELATE_PATH"])` per call and never keeps a global connection.
   - `src/graph/repo.py`: `RelateDowntimeLog` implements the `DowntimeLog` Protocol. It uses `MERGE` on stable IDs only and `SET` for changing fields, matching the schema in ARCHITECTURE §6.
