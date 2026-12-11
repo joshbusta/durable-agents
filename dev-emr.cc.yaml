@@ -1,0 +1,12 @@
+# cc's domain app (AGENTS.md "Runtime isolation": port 8001, cc-emr-<n> IDs). Run with `make run`.
+version: 1
+common:
+  appLogDestination: console
+apps:
+  - appID: emr-reconciler
+    appDirPath: ./
+    command: ["python", "-m", "src.app"]
+    appPort: 8001
+    env:
+      APP_PORT: "8001"
+      AGENT_ID: "cc"

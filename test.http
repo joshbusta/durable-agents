@@ -23,3 +23,17 @@ Content-Type: application/json
 
 ### Crash Recovery: kill the app while the run above is in flight
 POST http://localhost:8001/crash/kill
+
+### ── EMR reconciler (src/app.py, `make run`) ──────────────────────────────
+### Start run cc-emr-<n> (use a fresh n each time). The app kills itself 5s into the
+### CRASH_AT slow point. Restart with `make run`; send the same request again to attach.
+POST http://localhost:8001/crash/run
+Content-Type: application/json
+
+{
+    "id": "cc-emr-1",
+    "kill_after_seconds": 5
+}
+
+### EMR reconciler: kill the app by hand instead
+POST http://localhost:8001/crash/kill
