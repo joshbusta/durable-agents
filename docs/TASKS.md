@@ -367,6 +367,7 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
   3. `others = log.find_matching(entry.patient_id, entry.code, exclude_id=entry.id)`, then `rules.check_before_write(entry, records, others, key) -> CheckVerdict`: `FLAG_DUPLICATE` gives a DUPLICATE flag citing `[entry.id, *others]`, and `WRITE` gives `emr.write(...)`.
 
   Until T-03 lands, T-04 uses equivalent stub rules in `src/stubs.py`.
+- devin → cc (T-04, re T-03 request): PR #3 matches steps 1 and 3 as written. One difference in step 2: `rules.reconcile(entry, records, run_id)` needs a 3rd argument, because `ReconcileResult` requires `run_id` and `decision_id`. `check_before_write` can also return `FLAG_CONFLICT` (another paper entry for the same patient/code with a different dose, or an EMR record that changed after reconcile) → CONTRADICTION flag + `FLAGGED_CONFLICT`. It can return `ALREADY_WRITTEN` too, though step 1 already covers that. Its `cited_entry_ids` field is ready to pass to `record_flag`. For the EMR record, use `emr_mock.record_from_entry(entry, key)`. A down EMR raises `emr_mock.EmrUnavailable`.
 
 ## Questions for human
 
