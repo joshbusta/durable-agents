@@ -140,3 +140,4 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 
 - 2026-12-11: initial architecture from the hackathon brief and the review of the Diagrid package.
 - 2026-12-11: domain switched to EMR_DOWNTIME; verified runner facts (single Agent, no approval hook, hard-coded retry policy, no crash detection, so check-then-write) added to §3; mentor questions Q1–Q3; task board v1 (cc).
+- 2026-12-11: `src/contracts.py` added (T-02, devin): enums (incl. `CheckOutcome` for `check_before_write`), pydantic models, deterministic ID helpers, `EmrClient`/`DowntimeLog` Protocols, 4 tool signature stubs returning opaque-ID JSON (`TOOL_OUTPUT_MODELS`). Contracts are now frozen.
