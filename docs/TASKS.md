@@ -46,7 +46,14 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-03: ★ Synthetic fixtures + rules + mock EMR
 - Layer: L2   | Owner: devin   | Branch: devin/T-03-rules-emr   | Est: 1.5h   | Claimed: 12:38
 - Touches: src/fixtures.py, src/rules.py, src/emr_mock.py, tests/test_rules.py, tests/test_emr_mock.py
-- Status: claimed, not started. T-02 has merged, so the branch will be cut from `main`. Full spec under Backlog.
+- Status: PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/3
+- Handoff (devin):
+  - Works: `src/fixtures.py` contains 5 fake patients, encounters, orders, meds, 3 EMR records and `DOWNTIME_QUEUE` E-001..E-004. `EXPECTED_DECISIONS` maps them to STILL_NEEDED / DONE_ON_PAPER / CONTRADICTED / STILL_NEEDED. `E_004P` (`late=True`) is in `LATE_ENTRIES` only. `src/rules.py` has pure `reconcile` / `check_before_write`. `src/emr_mock.py` has `MockEmr(path)`, implementing `EmrClient`. It writes atomically, is idempotent by `write_key`, and supports up/down/flaky modes.
+  - Verify: `make check` (49 passed).
+  - Interface notes for T-04: `rules.reconcile(entry, emr_records, run_id)` takes an extra `run_id` (needed for `ReconcileResult.decision_id`). Build the written record with `emr_mock.record_from_entry(entry, write_key)`, whose ID is `EMR-<write_key>`. Down/flaky failures raise `emr_mock.EmrUnavailable`. `MockEmr(path)` seeds itself from `fixtures.EMR_RECORDS` when the file doesn't exist. Reset = delete `$EMR_PATH`.
+  - Gotchas: the mode file is `<dir of EMR_PATH>/emr_mode.<AGENT_ID>` and is re-read on every call. The flaky counter is per process and per (EMR path, operation), so the 3rd attempt of each op succeeds; tests call `emr_mock.reset_flaky_counters()`. Vitals never count as a conflict. `check_before_write` puts the `write_key` match before the duplicate check, so a retry after a successful write returns ALREADY_WRITTEN, not FLAG_DUPLICATE.
+  - Left: nothing for T-03. Not runtime code, so no crash test needed.
+  - Resume note: Built deterministic, LLM-free reconciliation rules and an idempotent, fault-injectable mock EMR (up/down/flaky), covered by 23 offline tests.
 
 ## Ready (claimable, dependencies met)
 
