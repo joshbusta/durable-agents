@@ -45,6 +45,15 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-20: Provenance query shows flags + the cited paper entries
+- Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h   | Claimed: 13:35
+- Depends on: T-06, T-07 (merged)
+- Touches: src/graph/queries.py (provenance query), tests/test_graph.py, docs/changes/devin-T-20-provenance-flags.md. Not `src/worker_api.py`: `/provenance` passes the rows through unchanged.
+- Contents: each provenance row also carries the Flag behind a FLAGGED write (`flag_id`, `kind`, `status`) and the IDs of every paper entry the flag cites (e.g. E-004 + E-004P), opaque IDs only (§6b). Keep the existing columns and the `$run_id` filter; rows for unflagged writes keep the flag columns null.
+- Acceptance: `make check`, with tests for a CONTRADICTION flag (cites E-003) and a DUPLICATE flag (cites E-004 + E-004P).
+- Status: started.
+- Handoff: _(empty)_
+
 > **L4 plan (human, 13:55): the proof layer.** Diagrid discards token usage, so the LLM proxy + ledger is the only token record. Contract: `LedgerRecord` in `src/contracts.py` (one JSONL line per LLM call that actually executes; re-run = same `prompt_hash` under two `boot_id`s).
 > - **cc:** T-05b ledger on `LedgerRecord` + live crash test (follow-up to T-05, merged in PR #10), then T-09 Nasiko integration attempt (30-min timebox).
 > - **devin:** T-20 provenance shows flags + cited paper entries; T-21 `write_entry` crash-timing guarantee + post-hoc duplicate flag; T-10b/T-11 token_report + baseline_run on `LedgerRecord`.
@@ -68,14 +77,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: src/llm_ledger/report.py, scripts/token_report.py, scripts/baseline_run.py, tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, docs/changes/devin-T-10b-ledger-report.md
 - Contents: read `LedgerRecord` lines instead of the old `{seq, segment-mark}` lines. Per run_id: **re-run** = a `prompt_hash` under ≥2 `boot_id`s; **replayed** = first-boot calls whose hash never reappears. Durable vs naive by `segment`. The baseline routes through the proxy with segment `naive`, using the same caller path as the worker (`/c/naive/<agent_id>/<pid>/<boot_id>/v1`; use the helper T-05b adds). Keep the `summarize()` shape for `/tokens` (T-11). Wording per AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
 - Acceptance: `make check`; `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints durable vs naive with re-run and replayed counts.
-- Handoff: _(empty)_
-
-### T-20: Provenance query shows flags + the cited paper entries
-- Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h
-- Depends on: T-06, T-07 (merged)
-- Touches: src/graph/queries.py (provenance query), tests/test_graph.py, docs/changes/devin-T-20-provenance-flags.md. Not `src/worker_api.py`: `/provenance` passes the rows through unchanged.
-- Contents: each provenance row also carries the Flag behind a FLAGGED write (`flag_id`, `kind`, `status`) and the IDs of every paper entry the flag cites (e.g. E-004 + E-004P), opaque IDs only (§6b). Keep the existing columns and the `$run_id` filter; rows for unflagged writes keep the flag columns null.
-- Acceptance: `make check`, with tests for a CONTRADICTION flag (cites E-003) and a DUPLICATE flag (cites E-004 + E-004P).
 - Handoff: _(empty)_
 
 ### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
