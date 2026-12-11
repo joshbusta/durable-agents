@@ -49,7 +49,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: L4   | Owner: devin   | Branch: devin/T-10c-baseline-attempt   | Est: 0.75h   | Claimed: 13:45
 - Touches: src/contracts.py (LedgerRecord: optional `baseline_attempt` + naive boot-id convention; contract change), scripts/baseline_run.py, src/token_report.py, scripts/token_report.py, tests/test_token_report.py, tests/test_contracts.py, docs/changes/devin-T-10c-baseline-attempt.md
 - Spec (human): baseline refuses if the ledger already has naive records for the run ("baseline already recorded for <run_id>; use --replace to discard it and re-run"); `--replace` starts a new `baseline_attempt`, old one ignored, not deleted (ledger stays append-only); token_report counts only the latest complete attempt per run and prints which one; test: two attempts == latest alone. No edits to src/llm_ledger/ (cc).
-- Status: claimed
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/18. **Needs crash test by cc.** **Contract change flagged for cc** (optional `LedgerRecord.baseline_attempt`).
+- Handoff (devin, 13:55):
+  - Works: `baseline_run.py` refuses a 2nd baseline for a run ID (stderr message as specified, exit 3); `--replace` / `make baseline RUN_ID=… ARGS=--replace` starts a new attempt `a<UTC>-<hex6>`; children use boot_id `naive_boot_id(attempt, n)` = `<attempt>__r<n>`, from which `LedgerRecord` fills `baseline_attempt`, so cc's proxy stamps it with no code change (checked offline against the unmodified proxy: 2 attempts x 21 lines, each tagged). `summarize()` counts only the latest complete attempt (both `__r1` and `__r2` billed) and returns `naive_attempt {id, complete, attempts, ignored_calls}`; the CLI prints which one it used.
+  - Verify: `make check` (196 passed), or `uv run pytest -q tests/test_token_report.py tests/test_contracts.py -k "attempt or baseline"`.
+  - cc: (1) OK the contract field (if the proxy should set it explicitly later, keep the boot-id derivation working for older lines); (2) in the live T-11 run: `make baseline RUN_ID=cc-emr-<n>`, then run it again and expect the refusal, then `ARGS=--replace`, and check `make token-report` names the newer attempt and reports the same naive numbers as one run.
+  - Gotchas: a pre-T-10c ledger (no attempts) still reports; a newer attempt that only has run 1 lines (still running or interrupted) does not replace a complete one.
+  - Resume note: Made durable-vs-naive token savings tamper-resistant: the baseline runs once per run ID, and the report counts only one complete attempt even in an append-only ledger with repeats. Covered by 8 offline tests and an offline proxy run.
 
 ### T-09: Nasiko integration attempt (timeboxed 30 min)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko (cut from cc/T-05b-ledger, PR #15)   | Est: 0.5h (timebox 13:33–14:03)   | Claimed: 13:41
