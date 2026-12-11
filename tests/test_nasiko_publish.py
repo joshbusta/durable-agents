@@ -98,8 +98,9 @@ def test_cc_emr_7_publishes_one_flow_with_steps_in_ts_order():
     steps = [b for _, p, b, _ in fake.seen if p.endswith("/steps")]
     assert [s["depth"] for s in steps] == [0, 0, 0, 1, 1, 1]
     assert {s["agent_name"] for s in steps} == {"llm:gpt-4o-mini"}
-    assert steps[0]["input_summary"] == f"boot 0 · hash {_h('h1')[:12]} · 400/30 tok · $0.000078"
-    assert steps[3]["input_summary"] == f"boot 1 · hash {_h('h3')[:12]} · 660/30 tok · $0.000117 · RE-RUN"
+    assert steps[0]["input_summary"] == f"done · boot 0 · hash {_h('h1')[:12]} · 400/30 tok · $0.000078"
+    assert steps[3]["input_summary"] == f"done · boot 1 · hash {_h('h3')[:12]} · 660/30 tok · $0.000117 · RE-RUN"
+    assert all(s["input_summary"].startswith("done · boot ") for s in steps)
     assert [s["input_summary"].endswith("RE-RUN") for s in steps] == [False, False, False, True, False, False]
     assert fake.seen[-1][2] == {
         "status": "completed",
@@ -133,7 +134,7 @@ def test_partial_publish_is_resumed_with_the_missing_steps_only():
     fake = FakeNasiko(existing={"flow": {"flow_id": FID, "status": "running"}, "steps": [{}] * 2})
     assert _publish(fake) == "resumed"
     steps = [b for _, p, b, _ in fake.seen if p.endswith("/steps")]
-    assert [s["input_summary"].split(" · ")[1] for s in steps] == [
+    assert [s["input_summary"].split(" · ")[2] for s in steps] == [
         f"hash {_h(h)[:12]}" for h in ("h3", "h3", "h4", "h5")
     ]
     assert fake.seen[-1][1].endswith("/complete")
