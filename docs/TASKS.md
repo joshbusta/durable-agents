@@ -53,8 +53,14 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - **Crash-timing guarantee:** exactly one EMR record per write_key, whatever point inside `write_entry` the process dies at (before the EMR write, between the EMR write and `record_write`, after `record_write`). Prove each window with a test that simulates the crash and re-runs the tool.
   - **Post-hoc duplicate flag:** if a late paper duplicate (E-004P) appears after the write already landed, the re-run (`ALREADY_WRITTEN` path) still raises an OPEN DUPLICATE Flag citing both entries. Never undoes or auto-resolves the write.
 - Acceptance: `make check`. Then cc runs the crash test.
-- Status: started (needs crash test by cc).
-- Handoff: _(empty)_
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/14. **Needs crash test by cc.**
+- Handoff (devin):
+  - Works: (a) with `kill_after_seconds`, `slow_point` now kills on the tool's own thread (`crash._die` → `os._exit(1)` after `armed` seconds; the `arm_self_kill` daemon thread is gone). So `CRASH_AT=write_entry:E-004` always dies before any EMR access, even if kill_after > `CRASH_DELAY_SECONDS`. (b) Both `ALREADY_WRITTEN` paths re-read the downtime log. A late paper duplicate raises an OPEN `Flag {kind: DUPLICATE}` (or CONTRADICTION if the dose differs) citing e.g. E-004 + E-004P; the outcome stays `ALREADY_WRITTEN` with `flag_id`/`cited_entry_ids`, and the write is never undone. A clinician's flag status survives re-runs.
+  - Verify: `make check` (155 passed); `uv run pytest -q tests/test_write_timing.py tests/test_crash.py`.
+  - cc crash test: (1) `CRASH_AT=write_entry:E-004`, `POST /crash/run` with `kill_after_seconds` greater than `CRASH_DELAY_SECONDS`: the log shows `>>> CRASH` and no `>>> TOOL write_entry … COMPLETE` for E-004, and `data/emr.cc.json` has no record for `cc-emr-<n>:write:E-004`. Restart with the same ID: exactly one record, `make verify-graph` OK. (2) Post-hoc: let E-004 write, kill during a later step, inject E-004P, and restart. If `write_entry:E-004` re-runs, it returns ALREADY_WRITTEN with a DUPLICATE flag. (It only re-runs if E-004's write was the interrupted step, so aim the kill right after it, e.g. `CRASH_AT=none` plus a manual kill.)
+  - Gotchas: `src/crash.py` and `tests/test_crash.py` were outside the listed Touches; the human allowed `src/crash.py` "if needed". Only paper entries trigger the post-hoc flag: `check_before_write(entry, [], others, key)` gets no EMR records, because the agent's own record is there.
+  - Left: after merge, devin updates ARCHITECTURE §5 (write_entry steps) and the §3 crash notes on main.
+  - Resume note: Made the EMR write-back exactly-once under any crash point, as measured by 10 offline crash-window tests (kill before/after the write, after the graph record, and self-kill timing), by moving the self-kill onto the tool thread and adding a post-hoc duplicate flag so late paper double-documentation is never hidden.
 
 ### T-20: Provenance query shows flags + the cited paper entries
 - Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h   | Claimed: 13:35
