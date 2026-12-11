@@ -57,7 +57,7 @@ class Worker:
 @pytest.fixture
 def make(tmp_path, monkeypatch):
     monkeypatch.setenv("TRACEPARENT_REGISTRY", str(tmp_path / "tp.json"))
-    for var in ("A2A_PUBLIC_URL", "A2A_TOKEN", "A2A_MAX_RUNS_PER_HOUR", "TUNNEL", "A2A_AUTH", "A2A_RUN_ID_PATTERN"):
+    for var in ("A2A_PUBLIC_URL", "A2A_TOKEN", "A2A_MAX_RUNS_PER_HOUR", "TUNNEL"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("A2A_RUN_WAIT_SECONDS", "0")
 
@@ -279,7 +279,7 @@ def no_uvicorn(monkeypatch):
 
     calls = []
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append(kw))
-    for var in ("A2A_TOKEN", "TUNNEL", "A2A_HOST", "A2A_AUTH", "A2A_RUN_ID_PATTERN"):
+    for var in ("A2A_TOKEN", "TUNNEL", "A2A_HOST"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.chdir(Path(__file__).parent)  # no .env here
     return calls
@@ -384,69 +384,7 @@ def test_client_hook_blocks_anything_else(tmp_path, monkeypatch):
     assert seen == []
 
 
-# --- configurable run-ID pattern, A2A_AUTH modes, capped run wait (human decisions on #19, 14:38) ----------------
-
-
-def test_run_id_pattern_is_configurable(make, monkeypatch):
-    monkeypatch.setenv("A2A_RUN_ID_PATTERN", r"^cc-emr-1\d\d$")
-    client, worker = make({("POST", "/crash/run"): (200, {"result": "ok"})})
-    assert reply_text(send(client, "run nasiko-emr-3")).startswith('Send "run <id>"')
-    assert reply_text(send(client, "run cc-emr-12")).startswith('Send "run <id>"')
-    assert reply_text(send(client, "run cc-emr-123")).startswith("cc-emr-123 completed.")
-    assert [p for m, p, _, _ in worker.seen] == ["/runs/cc-emr-123", "/crash/run"]
-    assert a2a.forwarded_ok("GET", "/runs/cc-emr-123", a2a.run_id_regexes(r"^cc-emr-1\d\d$")[1])
-    assert not a2a.forwarded_ok("GET", "/runs/cc-emr-123")
-
-
-@pytest.mark.parametrize(
-    "pattern", [r"nasiko-emr-\d+", r"^nasiko-emr-\d+", r"nasiko-emr-\d+$", r"^nasiko-emr-\d+\$", "^(oops$"]
-)
-def test_unanchored_or_bad_pattern_refuses_to_start(no_uvicorn, monkeypatch, capsys, pattern):
-    monkeypatch.setenv("A2A_RUN_ID_PATTERN", pattern)
-    with pytest.raises(SystemExit) as e:
-        a2a.main(["--host", "127.0.0.1"])
-    assert e.value.code == 2 and no_uvicorn == [] and "A2A_RUN_ID_PATTERN" in capsys.readouterr().err
-
-
-def test_platform_mode_skips_bearer_but_keeps_limits(make, monkeypatch):
-    monkeypatch.setenv("A2A_AUTH", "platform")
-    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")  # ignored in platform mode
-    monkeypatch.setenv("A2A_MAX_RUNS_PER_HOUR", "1")
-    client, worker = make({("POST", "/crash/run"): (200, {"result": "ok"})})
-    assert reply_text(send(client, "run nasiko-emr-1")).startswith("nasiko-emr-1 completed.")
-    assert reply_text(send(client, "run nasiko-emr-2")).startswith("refused: at most 1 new runs per hour")
-    assert reply_text(send(client, "run cc-emr-3")) == a2a.HELP
-    assert [m for m, _, _, _ in worker.seen].count("POST") == 1
-
-
-def test_bearer_mode_is_the_default(make, monkeypatch):
-    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")
-    client, worker = make({})
-    body = {"jsonrpc": "2.0", "id": 1, "method": "message/send", "params": {"message": {"parts": [{"text": "x"}]}}}
-    assert client.post("/", json=body).status_code == 401 and worker.seen == []
-
-
-def test_platform_mode_starts_exposed_with_one_warning(no_uvicorn, monkeypatch, capsys):
-    monkeypatch.setenv("A2A_AUTH", "platform")
-    a2a.main(["--host", "0.0.0.0"])
-    err = capsys.readouterr().err
-    assert [kw["host"] for kw in no_uvicorn] == ["0.0.0.0"] and err.count("WARN") == 1
-
-
-def test_platform_mode_refused_with_tunnel(no_uvicorn, monkeypatch, capsys):
-    monkeypatch.setenv("A2A_AUTH", "platform")
-    monkeypatch.setenv("TUNNEL", "1")
-    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")
-    with pytest.raises(SystemExit) as e:
-        a2a.main(["--host", "127.0.0.1"])
-    assert e.value.code == 2 and no_uvicorn == [] and "TUNNEL=1" in capsys.readouterr().err
-
-
-def test_unknown_auth_mode_refuses_to_start(no_uvicorn, monkeypatch, capsys):
-    monkeypatch.setenv("A2A_AUTH", "none")
-    with pytest.raises(SystemExit) as e:
-        a2a.main(["--host", "127.0.0.1"])
-    assert e.value.code == 2 and no_uvicorn == [] and "A2A_AUTH" in capsys.readouterr().err
+# --- capped run wait (human decision on #19, 14:43) ----------------
 
 
 @pytest.fixture
