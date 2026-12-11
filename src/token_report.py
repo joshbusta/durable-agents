@@ -46,23 +46,27 @@ def read_records(path: str | Path) -> list[LedgerRecord]:
     return out
 
 
+def annotate(records: Iterable[LedgerRecord]) -> list[tuple[LedgerRecord, int, bool]]:
+    """Each record in ts order with its boot index (0 = first boot_id seen) and whether it is a re-run."""
+    boots: dict[str, int] = {}
+    hash_boots: dict[str, set[str]] = {}
+    out = []
+    for r in sorted(records, key=lambda r: r.ts):
+        boot = boots.setdefault(r.boot_id, len(boots))
+        seen = hash_boots.setdefault(r.prompt_hash, set())
+        out.append((r, boot, bool(seen - {r.boot_id})))
+        seen.add(r.boot_id)
+    return out
+
+
 def side(records: Iterable[LedgerRecord]) -> dict:
     """Totals for one segment of one run, in ts order."""
-    recs = sorted(records, key=lambda r: r.ts)
-    boots: list[str] = []
-    hash_boots: dict[str, set[str]] = {}
-    rerun = 0
-    for r in recs:
-        if r.boot_id not in boots:
-            boots.append(r.boot_id)
-        seen = hash_boots.setdefault(r.prompt_hash, set())
-        if seen - {r.boot_id}:
-            rerun += 1
-        seen.add(r.boot_id)
-    first = boots[0] if boots else None
-    replayed = (
-        sum(1 for r in recs if r.boot_id == first and hash_boots[r.prompt_hash] == {first}) if len(boots) > 1 else 0
-    )
+    ann = annotate(records)
+    recs = [r for r, _, _ in ann]
+    n_boots = 1 + max((b for _, b, _ in ann), default=-1)
+    later = {r.prompt_hash for r, b, _ in ann if b > 0}
+    replayed = sum(1 for r, b, _ in ann if b == 0 and r.prompt_hash not in later) if n_boots > 1 else 0
+    rerun = sum(1 for _, _, again in ann if again)
     prompt = sum(r.prompt_tokens for r in recs)
     completion = sum(r.completion_tokens for r in recs)
     return {
@@ -73,7 +77,7 @@ def side(records: Iterable[LedgerRecord]) -> dict:
         "usd": round(sum(r.usd for r in recs), 6),
         "replayed": replayed,
         "rerun": rerun,
-        "boots": len(boots),
+        "boots": n_boots,
     }
 
 
