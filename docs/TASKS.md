@@ -45,13 +45,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-29: docs/PITCH.md (human, 15:27)
-- Layer: L6   | Owner: devin   | Branch: devin/T-29-pitch   | Est: 45m   | Claimed: 15:30
-- Touches: docs/PITCH.md (new), docs/changes/devin-T-29-pitch.md
-- Spec (human): 3-minute spoken script matching DEMO.md's three acts; one-slide outline (problem → design → the number); judge Q&A with short honest answers (@persist, Diagrid retry vs outage, the re-billed call, HIPAA, crash after the EMR write, rules vs LLM). Numbers as `make token-report` field-name placeholders, no invented figures.
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/26.
-- Handoff (devin, 15:50): `docs/PITCH.md` has the script (~350 spoken words, same acts and timings as DEMO.md), one slide, and 6 Q&A answers. Numbers are `{durable.tokens}`-style placeholders for `make token-report --json` fields; on demo day read them from `make token-report ARGS="--run-id emr-42 --ledger data/llm_calls.jsonl"`. Left: a timed read-through by the presenter. Gotcha: if the report prints `no complete baseline`, say no savings number (the script says so).
-
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
 - Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
 - Why: T-22's adapter accepts only `nasiko-emr-<n>`; the worker (`validate_run_id`), the ledger (`find_run_id`) and the mock LLM (`src/llm_ledger/mock.py`) accept only `(cc|devin)-emr-<n>|emr-42`, so every Nasiko run got a 400.
@@ -353,6 +346,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-29: docs/PITCH.md (human, 15:27)
+- Layer: L6   | Owner: devin   | Branch: devin/T-29-pitch   | Est: 45m   | Claimed: 15:30
+- Touches: docs/PITCH.md (new), docs/changes/devin-T-29-pitch.md
+- Spec (human): 3-minute spoken script matching DEMO.md's three acts; one-slide outline (problem → design → the number); judge Q&A with short honest answers (@persist, Diagrid retry vs outage, the re-billed call, HIPAA, crash after the EMR write, rules vs LLM). Numbers as `make token-report` field-name placeholders, no invented figures.
+- Status: **merged** (PR #26).
+- Handoff (devin, 15:50): `docs/PITCH.md` has the script (~350 spoken words, same acts and timings as DEMO.md), one slide, and 6 Q&A answers. Numbers are `{durable.tokens}`-style placeholders for `make token-report --json` fields; on demo day read them from `make token-report ARGS="--run-id emr-42 --ledger data/llm_calls.jsonl"`. Left: a timed read-through by the presenter. Gotcha: if the report prints `no complete baseline`, say no savings number (the script says so).
 
 ### T-26b: Plan B steps read as finished (human, 15:27)
 - Layer: L4   | Owner: devin   | Branch: devin/T-26b-done-steps   | Est: 15m   | Claimed: 15:30
