@@ -49,11 +49,15 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: L4   | Owner: devin   | Branch: devin/T-26b-done-steps   | Est: 15m   | Claimed: 15:30
 - Touches: src/nasiko_publish.py, tests/test_nasiko_publish.py, docs/changes/devin-T-26b-done-steps.md
 - Spec (human): if the Flows API can set a step's status, mark each step done; otherwise start each input_summary with "done ·" and complete the flow with the totals. Nasiko's flows.rs has no step-status route (only POST /flows/{id}/steps, inserted as `running`), so: the "done ·" prefix.
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/25.
+- Handoff (devin, 15:45): did the fallback, not a status update: Nasiko's Flows API has no route to set a step's status (steps are inserted `running`). Every step's text now starts with `done · `, and the flow is completed with the totals as before. Verify: `uv run pytest -q tests/test_nasiko_publish.py` (9). Gotcha: in Nasiko's data the steps' `status` stays `running`.
 
 ### T-29: docs/PITCH.md (human, 15:27)
 - Layer: L6   | Owner: devin   | Branch: devin/T-29-pitch   | Est: 45m   | Claimed: 15:30
 - Touches: docs/PITCH.md (new), docs/changes/devin-T-29-pitch.md
 - Spec (human): 3-minute spoken script matching DEMO.md's three acts; one-slide outline (problem → design → the number); judge Q&A with short honest answers (@persist, Diagrid retry vs outage, the re-billed call, HIPAA, crash after the EMR write, rules vs LLM). Numbers as `make token-report` field-name placeholders, no invented figures.
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/26.
+- Handoff (devin, 15:50): `docs/PITCH.md` has the script (~350 spoken words, same acts and timings as DEMO.md), one slide, and 6 Q&A answers. Numbers are `{durable.tokens}`-style placeholders for `make token-report --json` fields; on demo day read them from `make token-report ARGS="--run-id emr-42 --ledger data/llm_calls.jsonl"`. Left: a timed read-through by the presenter. Gotcha: if the report prints `no complete baseline`, say no savings number (the script says so).
 
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
 - Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
