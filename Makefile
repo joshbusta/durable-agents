@@ -56,5 +56,5 @@ token-report: ## Durable vs naive tokens/$ report from the ledger (ARGS="--run-i
 dashboard: ## Demo dashboard on $$CHAOS_PORT, HTTP client of the worker (ARGS="--run-id devin-emr-<n>")
 	uv run python scripts/dashboard.py $(ARGS)
 
-demo-reset: ## Fresh demo graph + EMR, seeded
-	@echo "not yet (T-16)"
+demo-reset: ## Back up + recreate the demo graph, EMR and ledger, reseed, EMR up; prints the emr-42 purge (T-23)
+	uv run python scripts/demo_reset.py $(ARGS)
