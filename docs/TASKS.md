@@ -51,8 +51,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: src/graph/queries.py (provenance query), tests/test_graph.py, docs/changes/devin-T-20-provenance-flags.md. Not `src/worker_api.py`: `/provenance` passes the rows through unchanged.
 - Contents: each provenance row also carries the Flag behind a FLAGGED write (`flag_id`, `kind`, `status`) and the IDs of every paper entry the flag cites (e.g. E-004 + E-004P), opaque IDs only (§6b). Keep the existing columns and the `$run_id` filter; rows for unflagged writes keep the flag columns null.
 - Acceptance: `make check`, with tests for a CONTRADICTION flag (cites E-003) and a DUPLICATE flag (cites E-004 + E-004P).
-- Status: started.
-- Handoff: _(empty)_
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/13
+- Handoff (devin):
+  - Works: `provenance(conn, run_id)` rows gain `flag_id`, `flag_kind`, `flag_status`, `cites` (sorted cited DowntimeEntry IDs). All four are null for unflagged writes, still one row per write. `provenance_line(row)` returns `E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved`. `/provenance` passes the new columns through unchanged.
+  - Verify: `make check` (145 passed); `uv run pytest -q tests/test_graph.py -k end_to_end`.
+  - Gotchas: the columns are named `flag_kind`/`flag_status` because `status` is already the write status. The Flag is joined via `EmrWrite.flag_id`, so a write must pass `flag_id` to `record_write` (write_entry already does).
+  - Left: after merge, devin updates the §6 provenance query on main. Read-only query, no crash test needed.
+  - Resume note: Made the provenance graph query surface the clinician-review punchline: each write row carries its flag kind/status and the cited paper entries. Covered by an end-to-end Relate test asserting the DUPLICATE (E-004 + E-004P) and CONTRADICTION (E-003) rows.
 
 > **L4 plan (human, 13:55): the proof layer.** Diagrid discards token usage, so the LLM proxy + ledger is the only token record. Contract: `LedgerRecord` in `src/contracts.py` (one JSONL line per LLM call that actually executes; re-run = same `prompt_hash` under two `boot_id`s).
 > - **cc:** T-05b ledger on `LedgerRecord` + live crash test (follow-up to T-05, merged in PR #10), then T-09 Nasiko integration attempt (30-min timebox).
