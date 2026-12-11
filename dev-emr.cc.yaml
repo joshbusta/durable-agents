@@ -10,3 +10,5 @@ apps:
     env:
       APP_PORT: "8001"
       AGENT_ID: "cc"
+      RELATE_PATH: "data/memory.cc.rl"
+      EMR_PATH: "data/emr.cc.json"
