@@ -27,7 +27,8 @@ def test_armed_kill_is_consumed_once(monkeypatch):
     monkeypatch.setenv("CRASH_AT", "fetch_emr_state")
     monkeypatch.setenv("CRASH_DELAY_SECONDS", "0")
     armed = []
-    monkeypatch.setattr(crash, "arm_self_kill", lambda s: armed.append(s))
+    monkeypatch.setattr(crash.time, "sleep", lambda s: None)
+    monkeypatch.setattr(crash, "_die", lambda s: armed.append(s))
     crash.note_self_kill(5)
     crash.slow_point("fetch_emr_state")
     crash.slow_point("fetch_emr_state")  # the re-run after restart must not arm a second kill

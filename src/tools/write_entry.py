@@ -24,6 +24,9 @@ from src.tools._common import log_line, queued_entry
 from src.tools.deps import Deps, get_deps
 from src.tools.retry import with_retries
 
+# Paper-entry verdicts that still raise a flag after the write already landed.
+POST_HOC_FLAGS = {CheckOutcome.FLAG_DUPLICATE: FlagKind.DUPLICATE, CheckOutcome.FLAG_CONFLICT: FlagKind.CONTRADICTION}
+
 
 def write_entry_impl(run_id: str, entry_id: str, deps: Deps | None = None) -> str:
     deps = deps or get_deps()
@@ -41,10 +44,22 @@ def write_entry_impl(run_id: str, entry_id: str, deps: Deps | None = None) -> st
         log_line("write_entry", "COMPLETE", run_id, entry_id, outcome.value)
         return result.model_dump_json()
 
+    def already_written(emr_record_id: str | None) -> str:
+        # The write landed in an earlier execution. Never undo it, but re-read the downtime log:
+        # a paper duplicate that appeared since (e.g. E-004P while we were down) still gets a
+        # post-hoc OPEN flag, so double documentation is never hidden.
+        others = deps.log.find_matching(entry.patient_id, entry.code, exclude_id=entry.id)
+        verdict = deps.check_before_write(entry, [], others, key) if others else None
+        if verdict and verdict.verdict in POST_HOC_FLAGS:
+            cited = verdict.cited_entry_ids or [entry.id, *[o.id for o in others]]
+            fid = deps.log.record_flag(run_id, entry.id, POST_HOC_FLAGS[verdict.verdict], cited)
+            return done(WriteOutcome.ALREADY_WRITTEN, emr_record_id=emr_record_id, flag=fid, cited=cited)
+        return done(WriteOutcome.ALREADY_WRITTEN, emr_record_id=emr_record_id)
+
     # 1. Idempotency: did an earlier execution of this exact write already land?
     existing = with_retries("write_entry:find", lambda: deps.emr.find_by_write_key(key))
     if existing:
-        return done(WriteOutcome.ALREADY_WRITTEN, emr_record_id=existing.id)
+        return already_written(existing.id)
 
     # 2. Re-read the EMR now and re-apply the reconcile rules to the fresh state.
     records = with_retries("write_entry:read", lambda: deps.emr.get_records([entry.patient_id]))
@@ -60,7 +75,7 @@ def write_entry_impl(run_id: str, entry_id: str, deps: Deps | None = None) -> st
     others = deps.log.find_matching(entry.patient_id, entry.code, exclude_id=entry.id)
     verdict = deps.check_before_write(entry, records, others, key)
     if verdict.verdict == CheckOutcome.ALREADY_WRITTEN:
-        return done(WriteOutcome.ALREADY_WRITTEN, emr_record_id=verdict.existing_record_id)
+        return already_written(verdict.existing_record_id)
     if verdict.verdict == CheckOutcome.FLAG_DUPLICATE:
         cited = verdict.cited_entry_ids or [entry.id, *[o.id for o in others]]
         fid = deps.log.record_flag(run_id, entry.id, FlagKind.DUPLICATE, cited)
