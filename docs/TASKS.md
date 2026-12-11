@@ -50,6 +50,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only), pyproject.toml + uv.lock (add `relate-db` only)
 - Status: started. Full spec under Backlog.
 
+### T-07: Wire Relate + mock EMR into the tools
+- Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-backends   | Est: 1h   | Claimed: 12:46
+- Touches: src/tools/, src/stubs.py (shrinks now, deleted in phase 2), tests/test_tools_stub.py → tests/test_tools.py. Not `src/app.py` (left to T-17). T-17 also touches `src/stubs.py`, so whichever lands second rebases.
+- Status: **phase 1 started**: real `MockEmr` (JSON file, persists across crashes), `src.rules`, `src.fixtures` wired in `src/tools/deps.py`. The downtime log stays an in-memory, fixture-backed stand-in. **Phase 2 waits for T-06** (claimed by devin 12:45): swap in `RelateDowntimeLog`, delete `src/stubs.py`, `make verify-graph` after the crash test, tag `l3-green`.
+
 ## Ready (claimable, dependencies met)
 
 ### T-17: Worker HTTP API (every demo action is an endpoint)
