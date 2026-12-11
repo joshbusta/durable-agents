@@ -45,51 +45,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-15: Dashboard (chaos controls + run status + tokens + provenance)
-- Layer: L6   | Owner: devin   | Branch: devin/T-15-dashboard   | Est: 2h
-- Depends on: the endpoint contract in ARCHITECTURE §5b only, so it can start now against mocks. A live smoke test needs T-17 merged. T-18 (supervisor) is optional.
-- Replaces the earlier "Chaos panel" spec. Under the Worker API rule, the dashboard no longer writes the mode file or runs scripts itself.
-- Touches: scripts/dashboard.py, src/dashboard/ (FastAPI app + `static/index.html`), tests/test_dashboard.py, Makefile (new `dashboard` target only)
-- Contents:
-  - A separate process: a small FastAPI app on `$CHAOS_PORT`. It serves one page and proxies, server-side, to `--worker` (default `http://localhost:$APP_PORT`) and an optional `--supervisor` (default `http://localhost:$SUPERVISOR_PORT`, ignored if unreachable), for `--run-id`. Proxying server-side avoids CORS and makes "worker down" testable.
-  - **HTTP only.** It never imports `src.app` or `src.tools` and never opens `.rl`, EMR or ledger files.
-  - Chaos buttons:
-    - Start / re-attach run (`POST /crash/run` with the same `--run-id`)
-    - Kill (`POST /crash/kill`)
-    - EMR up / down / flaky (`POST /emr/mode`)
-    - Add paper entry E-004P: goes to the worker if it is up, else to the supervisor's `POST /paper-entries` if reachable, else disabled with the hint "run scripts/inject_paper_duplicate.py".
-    - Approve: disabled while `/approve` returns 501.
-    - Restart worker: shown only when the supervisor is reachable (`POST /worker/restart`).
-  - Panels, polled about every 1s:
-    - Run status (`GET /runs/{id}`): workflow status, per-step status, last 20 `>>> TOOL` lines.
-    - Tokens durable vs naive (`GET /tokens`): calls, tokens, $, replayed vs re-run. Shows "pending" on 501. Uses AGENTS.md's wording ("no completed step is re-billed; only the interrupted step re-runs").
-    - Provenance table (`GET /provenance`): write_key, status, entry, entry source, decision, rule, approved_by.
-  - **Worker down:** when `GET /health` fails or takes longer than 1s, show a red "worker down" banner. Disable the buttons that need the worker. Keep the last-known panels, marked stale with the time of the last good read. Show the supervisor's worker state if it is reachable. Return to normal by itself when `/health` answers again.
-  - **Worker "EKG" (a fun nod to the healthcare angle):** a small heart-monitor strip in the header, showing the worker's liveness as a heartbeat.
-    - While `/health` answers, a green trace scrolls with a regular beat.
-    - When the worker is down, the trace goes flat, the label reads "worker down", and the strip turns red. When `/health` answers again, the beat resumes.
-    - It is driven only by the same `/health` poll as the banner, with no new endpoint. Plain canvas or SVG with no extra JS dependency.
-    - No sound by default. If a beep is added, it must be opt-in and muted on load.
-    - Label it "worker heartbeat". It is decoration for a process monitor, not a clinical display, and it shows no patient data.
-- Acceptance: `make check`. `tests/test_dashboard.py` uses TestClient, with the worker and supervisor mocked by `httpx.MockTransport`, and covers:
-  - worker up: all panels render
-  - worker unreachable: the "worker down" state (which also drives the EKG flatline), worker buttons disabled, stale panels kept
-  - paper entry routed to the supervisor while the worker is down
-  - 501 from `/tokens` and `/approve`
-
-  Marked "needs live smoke by cc" (done in T-16).
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/17. Needs live smoke by cc (T-16).
-- Handoff (devin):
-  - Works: `make dashboard ARGS="--run-id <id> [--worker http://localhost:$APP_PORT] [--supervisor …]"` serves the page on `$CHAOS_PORT`. Panels: tokens (durable vs naive, saved, AGENTS.md claim), provenance (with flag + cites), and run status (steps + last 20 tool lines). Chaos buttons: run, kill, EMR up/down/flaky, E-004P (worker → supervisor → script hint), approve (disabled on 501), and restart (supervisor only). Worker-down state: banner, stale panels, disabled buttons, heartbeat flatline, and auto-recovery.
-  - Verify: `make check` (163 passed); `uv run pytest -q tests/test_dashboard.py` (18 tests, worker/supervisor via `httpx.MockTransport`).
-  - Left (cc, T-16 live smoke):
-    1. Start the worker on `$APP_PORT`, then `make dashboard ARGS="--run-id cc-emr-<n>"`.
-    2. Click Start, kill mid-run, and check that the banner and flatline show with panels kept stale.
-    3. Restart the worker and check the panels go live again.
-    4. Add E-004P while the worker is down. Without T-18 the button is disabled with the script hint, so run the script.
-  - Gotchas: for the demo (`emr-42`, worker on 8000 per `dev-emr.demo.yaml`), T-16 must pass `--worker http://localhost:8000`, because the default follows `$APP_PORT` (8001 in cc's `.env`). `/api/run` answers 202 when the worker is still waiting on the run (>30s), so click again to attach. Cross-origin POSTs are refused (403). HTTP-only is enforced by `test_dashboard_is_http_only` (AST import check). Tokens/provenance render #16/#13 fields when present and degrade on current main. `/approve` is probed with `POST {}` at most every 10s, which is harmless while it is a 501 stub; T-14 should make an empty body a 422, not an action. `SUPERVISOR_PORT` is not in `.env.example` (not in T-15's touches); add it with T-18.
-  - Resume note: Built a live ops dashboard for the durable agent (token savings, provenance with clinician-review flags, crash/chaos controls, worker heartbeat) as a pure HTTP client that keeps stale state through worker crashes, covered by 16 offline tests.
-
 ### T-09: Nasiko integration attempt (timeboxed 30 min)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko (cut from cc/T-05b-ledger, PR #15)   | Est: 0.5h (timebox 13:33–14:03)   | Claimed: 13:41
 - Depends on: T-05b (cc). Needs Docker Desktop. **Unblocked by the human (13:55): answer Q1 by trying it.**
@@ -404,6 +359,51 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-15: Dashboard (chaos controls + run status + tokens + provenance)
+- Layer: L6   | Owner: devin   | Branch: devin/T-15-dashboard   | Est: 2h
+- Depends on: the endpoint contract in ARCHITECTURE §5b only, so it can start now against mocks. A live smoke test needs T-17 merged. T-18 (supervisor) is optional.
+- Replaces the earlier "Chaos panel" spec. Under the Worker API rule, the dashboard no longer writes the mode file or runs scripts itself.
+- Touches: scripts/dashboard.py, src/dashboard/ (FastAPI app + `static/index.html`), tests/test_dashboard.py, Makefile (new `dashboard` target only)
+- Contents:
+  - A separate process: a small FastAPI app on `$CHAOS_PORT`. It serves one page and proxies, server-side, to `--worker` (default `http://localhost:$APP_PORT`) and an optional `--supervisor` (default `http://localhost:$SUPERVISOR_PORT`, ignored if unreachable), for `--run-id`. Proxying server-side avoids CORS and makes "worker down" testable.
+  - **HTTP only.** It never imports `src.app` or `src.tools` and never opens `.rl`, EMR or ledger files.
+  - Chaos buttons:
+    - Start / re-attach run (`POST /crash/run` with the same `--run-id`)
+    - Kill (`POST /crash/kill`)
+    - EMR up / down / flaky (`POST /emr/mode`)
+    - Add paper entry E-004P: goes to the worker if it is up, else to the supervisor's `POST /paper-entries` if reachable, else disabled with the hint "run scripts/inject_paper_duplicate.py".
+    - Approve: disabled while `/approve` returns 501.
+    - Restart worker: shown only when the supervisor is reachable (`POST /worker/restart`).
+  - Panels, polled about every 1s:
+    - Run status (`GET /runs/{id}`): workflow status, per-step status, last 20 `>>> TOOL` lines.
+    - Tokens durable vs naive (`GET /tokens`): calls, tokens, $, replayed vs re-run. Shows "pending" on 501. Uses AGENTS.md's wording ("no completed step is re-billed; only the interrupted step re-runs").
+    - Provenance table (`GET /provenance`): write_key, status, entry, entry source, decision, rule, approved_by.
+  - **Worker down:** when `GET /health` fails or takes longer than 1s, show a red "worker down" banner. Disable the buttons that need the worker. Keep the last-known panels, marked stale with the time of the last good read. Show the supervisor's worker state if it is reachable. Return to normal by itself when `/health` answers again.
+  - **Worker "EKG" (a fun nod to the healthcare angle):** a small heart-monitor strip in the header, showing the worker's liveness as a heartbeat.
+    - While `/health` answers, a green trace scrolls with a regular beat.
+    - When the worker is down, the trace goes flat, the label reads "worker down", and the strip turns red. When `/health` answers again, the beat resumes.
+    - It is driven only by the same `/health` poll as the banner, with no new endpoint. Plain canvas or SVG with no extra JS dependency.
+    - No sound by default. If a beep is added, it must be opt-in and muted on load.
+    - Label it "worker heartbeat". It is decoration for a process monitor, not a clinical display, and it shows no patient data.
+- Acceptance: `make check`. `tests/test_dashboard.py` uses TestClient, with the worker and supervisor mocked by `httpx.MockTransport`, and covers:
+  - worker up: all panels render
+  - worker unreachable: the "worker down" state (which also drives the EKG flatline), worker buttons disabled, stale panels kept
+  - paper entry routed to the supervisor while the worker is down
+  - 501 from `/tokens` and `/approve`
+
+  Marked "needs live smoke by cc" (done in T-16).
+- Status: **merged** (PR #17, https://github.com/joshbusta/durable-agents/pull/17). ARCHITECTURE §2 updated on main (`arch: T-15`). Needs live smoke by cc (T-16).
+- Handoff (devin):
+  - Works: `make dashboard ARGS="--run-id <id> [--worker http://localhost:$APP_PORT] [--supervisor …]"` serves the page on `$CHAOS_PORT`. Panels: tokens (durable vs naive, saved, AGENTS.md claim), provenance (with flag + cites), and run status (steps + last 20 tool lines). Chaos buttons: run, kill, EMR up/down/flaky, E-004P (worker → supervisor → script hint), approve (disabled on 501), and restart (supervisor only). Worker-down state: banner, stale panels, disabled buttons, heartbeat flatline, and auto-recovery.
+  - Verify: `make check` (163 passed); `uv run pytest -q tests/test_dashboard.py` (18 tests, worker/supervisor via `httpx.MockTransport`).
+  - Left (cc, T-16 live smoke):
+    1. Start the worker on `$APP_PORT`, then `make dashboard ARGS="--run-id cc-emr-<n>"`.
+    2. Click Start, kill mid-run, and check that the banner and flatline show with panels kept stale.
+    3. Restart the worker and check the panels go live again.
+    4. Add E-004P while the worker is down. Without T-18 the button is disabled with the script hint, so run the script.
+  - Gotchas: for the demo (`emr-42`, worker on 8000 per `dev-emr.demo.yaml`), T-16 must pass `--worker http://localhost:8000`, because the default follows `$APP_PORT` (8001 in cc's `.env`). `/api/run` answers 202 when the worker is still waiting on the run (>30s), so click again to attach. Cross-origin POSTs are refused (403). HTTP-only is enforced by `test_dashboard_is_http_only` (AST import check). Tokens/provenance render #16/#13 fields when present and degrade on current main. `/approve` is probed with `POST {}` at most every 10s, which is harmless while it is a 501 stub; T-14 should make an empty body a 422, not an action. `SUPERVISOR_PORT` is not in `.env.example` (not in T-15's touches); add it with T-18.
+  - Resume note: Built a live ops dashboard for the durable agent (token savings, provenance with clinician-review flags, crash/chaos controls, worker heartbeat) as a pure HTTP client that keeps stale state through worker crashes, covered by 16 offline tests.
 
 ### T-10b: token_report + baseline_run on `LedgerRecord` (follow-up to T-10)
 - Layer: L4   | Owner: devin   | Branch: devin/T-10b-ledger-report   | Est: 1h   | Claimed: 14:00
