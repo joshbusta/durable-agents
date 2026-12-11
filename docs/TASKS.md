@@ -45,6 +45,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-12: Paper-duplicate scenario (injection + end-to-end offline test)
+- Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h   | Claimed: 12:54
+- Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
+- Status: started. Full spec under Backlog.
+
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-backends   | Est: 1h   | Claimed: 12:46
 - Touches: src/tools/, src/stubs.py (shrinks now, deleted in phase 2), tests/test_tools_stub.py → tests/test_tools.py. Not `src/app.py` (left to T-17). T-17 also touches `src/stubs.py`, so whichever lands second rebases.
@@ -259,7 +264,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Acceptance: the `make token-report` output is pasted into the handoff. Tag `l4-green`.
 - Handoff: _(empty)_
 
-### T-12: Paper-duplicate scenario (injection + end-to-end offline test)
+### T-12 (spec, claimed by devin, see In Progress): Paper-duplicate scenario (injection + end-to-end offline test)
 - Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h
 - Depends on: T-06 (and T-03)
 - Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
