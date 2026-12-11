@@ -57,7 +57,7 @@ def test_validate_run_id_accepts(ok):
 
 
 @pytest.mark.parametrize(
-    "bad", ["", "emr-43", "emr-", "cc-emr-", "devin-emr-x", "human-emr-1", "cc-emr-1 ", "xcc-emr-1", None]
+    "bad", ["", "emr-43", "emr-", "cc-emr-", "devin-emr-x", "human-emr-1", "cc-emr-1 ", "cc-emr-1\n", "xcc-emr-1", None]
 )
 def test_validate_run_id_rejects(bad):
     with pytest.raises(ValueError):
