@@ -48,7 +48,18 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-06: Relate graph: connection, MERGE-only repo, seed, verify-graph, provenance
 - Layer: L3   | Owner: devin   | Branch: devin/T-06-relate-graph   | Est: 2h   | Claimed: 12:45
 - Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only), pyproject.toml + uv.lock (add `relate-db` only)
-- Status: started. Full spec under Backlog.
+- Status: PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/5
+- Handoff (devin):
+  - Works: `src/graph/conn.py` (`with connect() as conn`, fresh per call). `src/graph/repo.py` (`RelateDowntimeLog` implements `DowntimeLog`, MERGE-only; `upsert_entry(conn, entry) -> bool` for T-12). `src/graph/seed.py`. `src/graph/queries.py` (`provenance(conn, run_id=None)`, `duplicate_report`). `make seed` / `make verify-graph` are real now. Adds `relate-db==1.6.0`.
+  - Verify: `make check` (72 passed) `&& RELATE_PATH=data/memory.devin.rl uv run python scripts/seed_graph.py` (run twice) `&& RELATE_PATH=data/memory.devin.rl make verify-graph` → `OK: 0 duplicates`.
+  - For T-07: `Deps(emr=MockEmr(os.environ["EMR_PATH"]), log=RelateDowntimeLog(), reconcile=lambda run_id, e, r: rules.reconcile(e, r, run_id), check_before_write=rules.check_before_write)`. Run `make seed` before the first run, because `list_queue` reads the graph.
+  - Gotchas:
+    - `make seed` / `make verify-graph` need `RELATE_PATH` in the environment (the Makefile does not source `.env`).
+    - `verify-graph` exits 1 if the file is missing.
+    - Relate locks the file to one opener, so stop the app before running `verify-graph` / `seed`.
+    - If `reconcile_entry` re-runs *after* its write landed (e.g. the LLM calls it again), the fresh EMR now holds the written record. The Decision would then be overwritten to DONE_ON_PAPER. A Dapr replay doesn't re-run finished activities, so this only matters for a naive re-run.
+  - Left: T-07 wiring + crash test (cc).
+  - Resume note: Built a MERGE-only Relate provenance graph plus a duplicate verifier (0 duplicates after double seed and a replayed end-to-end run), covered by 12 offline tests.
 
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-backends   | Est: 1h   | Claimed: 12:46
