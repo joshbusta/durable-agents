@@ -57,8 +57,9 @@ class Worker:
 @pytest.fixture
 def make(tmp_path, monkeypatch):
     monkeypatch.setenv("TRACEPARENT_REGISTRY", str(tmp_path / "tp.json"))
-    for var in ("A2A_PUBLIC_URL", "A2A_TOKEN", "A2A_MAX_RUNS_PER_HOUR", "TUNNEL"):
+    for var in ("A2A_PUBLIC_URL", "A2A_TOKEN", "A2A_MAX_RUNS_PER_HOUR", "TUNNEL", "A2A_AUTH", "A2A_RUN_ID_PATTERN"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("A2A_RUN_WAIT_SECONDS", "0")
 
     def _make(routes: dict):
         worker = Worker(routes)
@@ -224,6 +225,7 @@ def test_worker_read_timeout_is_read_when_the_app_is_built(tmp_path, monkeypatch
 
     monkeypatch.setenv("TRACEPARENT_REGISTRY", str(tmp_path / "tp.json"))
     monkeypatch.setenv("A2A_WORKER_TIMEOUT", "7")  # as main() sets it from .env before create_app
+    monkeypatch.setenv("A2A_RUN_WAIT_SECONDS", "0")
     client = TestClient(a2a.create_app(WORKER, transport=httpx.MockTransport(handler)))
     send(client, f"run {RUN}")
     assert seen and set(seen) == {7.0}
@@ -277,7 +279,7 @@ def no_uvicorn(monkeypatch):
 
     calls = []
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append(kw))
-    for var in ("A2A_TOKEN", "TUNNEL", "A2A_HOST"):
+    for var in ("A2A_TOKEN", "TUNNEL", "A2A_HOST", "A2A_AUTH", "A2A_RUN_ID_PATTERN"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.chdir(Path(__file__).parent)  # no .env here
     return calls
@@ -380,3 +382,171 @@ def test_client_hook_blocks_anything_else(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         hook_client.post("/crash/kill")
     assert seen == []
+
+
+# --- configurable run-ID pattern, A2A_AUTH modes, capped run wait (human decisions on #19, 14:38) ----------------
+
+
+def test_run_id_pattern_is_configurable(make, monkeypatch):
+    monkeypatch.setenv("A2A_RUN_ID_PATTERN", r"^cc-emr-1\d\d$")
+    client, worker = make({("POST", "/crash/run"): (200, {"result": "ok"})})
+    assert reply_text(send(client, "run nasiko-emr-3")).startswith('Send "run <id>"')
+    assert reply_text(send(client, "run cc-emr-12")).startswith('Send "run <id>"')
+    assert reply_text(send(client, "run cc-emr-123")).startswith("cc-emr-123 completed.")
+    assert [p for m, p, _, _ in worker.seen] == ["/runs/cc-emr-123", "/crash/run"]
+    assert a2a.forwarded_ok("GET", "/runs/cc-emr-123", a2a.run_id_regexes(r"^cc-emr-1\d\d$")[1])
+    assert not a2a.forwarded_ok("GET", "/runs/cc-emr-123")
+
+
+@pytest.mark.parametrize(
+    "pattern", [r"nasiko-emr-\d+", r"^nasiko-emr-\d+", r"nasiko-emr-\d+$", r"^nasiko-emr-\d+\$", "^(oops$"]
+)
+def test_unanchored_or_bad_pattern_refuses_to_start(no_uvicorn, monkeypatch, capsys, pattern):
+    monkeypatch.setenv("A2A_RUN_ID_PATTERN", pattern)
+    with pytest.raises(SystemExit) as e:
+        a2a.main(["--host", "127.0.0.1"])
+    assert e.value.code == 2 and no_uvicorn == [] and "A2A_RUN_ID_PATTERN" in capsys.readouterr().err
+
+
+def test_platform_mode_skips_bearer_but_keeps_limits(make, monkeypatch):
+    monkeypatch.setenv("A2A_AUTH", "platform")
+    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")  # ignored in platform mode
+    monkeypatch.setenv("A2A_MAX_RUNS_PER_HOUR", "1")
+    client, worker = make({("POST", "/crash/run"): (200, {"result": "ok"})})
+    assert reply_text(send(client, "run nasiko-emr-1")).startswith("nasiko-emr-1 completed.")
+    assert reply_text(send(client, "run nasiko-emr-2")).startswith("refused: at most 1 new runs per hour")
+    assert reply_text(send(client, "run cc-emr-3")) == a2a.HELP
+    assert [m for m, _, _, _ in worker.seen].count("POST") == 1
+
+
+def test_bearer_mode_is_the_default(make, monkeypatch):
+    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")
+    client, worker = make({})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "message/send", "params": {"message": {"parts": [{"text": "x"}]}}}
+    assert client.post("/", json=body).status_code == 401 and worker.seen == []
+
+
+def test_platform_mode_starts_exposed_with_one_warning(no_uvicorn, monkeypatch, capsys):
+    monkeypatch.setenv("A2A_AUTH", "platform")
+    a2a.main(["--host", "0.0.0.0"])
+    err = capsys.readouterr().err
+    assert [kw["host"] for kw in no_uvicorn] == ["0.0.0.0"] and err.count("WARN") == 1
+
+
+def test_platform_mode_refused_with_tunnel(no_uvicorn, monkeypatch, capsys):
+    monkeypatch.setenv("A2A_AUTH", "platform")
+    monkeypatch.setenv("TUNNEL", "1")
+    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")
+    with pytest.raises(SystemExit) as e:
+        a2a.main(["--host", "127.0.0.1"])
+    assert e.value.code == 2 and no_uvicorn == [] and "TUNNEL=1" in capsys.readouterr().err
+
+
+def test_unknown_auth_mode_refuses_to_start(no_uvicorn, monkeypatch, capsys):
+    monkeypatch.setenv("A2A_AUTH", "none")
+    with pytest.raises(SystemExit) as e:
+        a2a.main(["--host", "127.0.0.1"])
+    assert e.value.code == 2 and no_uvicorn == [] and "A2A_AUTH" in capsys.readouterr().err
+
+
+@pytest.fixture
+def fake_time(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(a2a, "_clock", lambda: now[0])
+    monkeypatch.setattr(a2a, "_sleep", lambda s: now.__setitem__(0, now[0] + s))
+    return now
+
+
+class Script:
+    """Worker transport answering each (method, path) from a list of responses/exceptions, in order."""
+
+    def __init__(self, routes: dict):
+        self.routes, self.seen = {k: list(v) for k, v in routes.items()}, []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append((request.method, request.url.path))
+        queue = self.routes[(request.method, request.url.path)]
+        item = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(item, Exception):
+            raise item
+        return httpx.Response(item[0], json=item[1])
+
+
+def _wait_client(script, monkeypatch, wait="120"):
+    monkeypatch.setenv("A2A_RUN_WAIT_SECONDS", wait)
+    return TestClient(a2a.create_app(WORKER, transport=httpx.MockTransport(script)))
+
+
+def test_run_waits_for_completion_by_polling(make, fake_time, monkeypatch):
+    script = Script(
+        {
+            ("GET", f"/runs/{RUN}"): [
+                (200, {"status": "NOT_FOUND"}),
+                (200, {"status": "RUNNING"}),
+                (200, {"status": "RUNNING"}),
+                (200, {"status": "COMPLETED"}),
+            ],
+            ("POST", "/crash/run"): [(202, {}), (200, {"result": "3 written, 1 flagged"})],
+        }
+    )
+    text = reply_text(send(_wait_client(script, monkeypatch), f"run {RUN}"))
+    assert text == f"{RUN} completed.\n3 written, 1 flagged"
+    assert [m for m, _ in script.seen] == ["GET", "POST", "GET", "GET", "GET", "POST"]
+    assert fake_time[0] == 3 * a2a.POLL_SECONDS
+
+
+def test_run_wait_survives_a_worker_restart(make, fake_time, monkeypatch):
+    script = Script(
+        {
+            ("GET", f"/runs/{RUN}"): [
+                (200, {"status": "RUNNING"}),
+                httpx.ConnectError("refused"),
+                httpx.ConnectError("refused"),
+                (200, {"status": "COMPLETED"}),
+            ],
+            ("POST", "/crash/run"): [httpx.RemoteProtocolError("worker died"), (200, {"result": "done"})],
+        }
+    )
+    assert reply_text(send(_wait_client(script, monkeypatch), f"run {RUN}")) == f"{RUN} completed.\ndone"
+
+
+def test_run_wait_is_capped(make, fake_time, monkeypatch):
+    script = Script({("GET", f"/runs/{RUN}"): [(200, {"status": "RUNNING"})], ("POST", "/crash/run"): [(202, {})]})
+    text = reply_text(send(_wait_client(script, monkeypatch, "10"), f"run {RUN}"))
+    assert "still running, ask again" in text
+    assert fake_time[0] == 10.0 and [m for m, _ in script.seen].count("POST") == 1
+
+
+def test_run_wait_cap_with_worker_still_down_says_so(make, fake_time, monkeypatch):
+    script = Script(
+        {
+            ("GET", f"/runs/{RUN}"): [(200, {"status": "RUNNING"}), httpx.ConnectError("refused")],
+            ("POST", "/crash/run"): [httpx.RemoteProtocolError("worker died")],
+        }
+    )
+    assert reply_text(send(_wait_client(script, monkeypatch, "6"), f"run {RUN}")).startswith("worker is down")
+
+
+def test_first_post_read_timeout_is_capped_at_the_wait(make, fake_time, monkeypatch):
+    monkeypatch.setenv("A2A_WORKER_TIMEOUT", "150")
+    reads = []
+
+    def handler(request):
+        if request.method == "POST":
+            reads.append(request.extensions["timeout"]["read"])
+        return httpx.Response(202 if request.method == "POST" else 200, json={"status": "RUNNING"})
+
+    monkeypatch.setenv("A2A_RUN_WAIT_SECONDS", "10")
+    send(TestClient(a2a.create_app(WORKER, transport=httpx.MockTransport(handler))), f"run {RUN}")
+    assert reads == [10.0]
+
+
+def test_run_sent_while_the_worker_restarts_waits_for_it(make, fake_time, monkeypatch):
+    script = Script(
+        {
+            ("GET", f"/runs/{RUN}"): [httpx.ConnectError("refused"), (200, {"status": "RUNNING"})],
+            ("POST", "/crash/run"): [(200, {"result": "done"})],
+        }
+    )
+    assert reply_text(send(_wait_client(script, monkeypatch), f"run {RUN}")) == f"{RUN} completed.\ndone"
+    assert fake_time[0] == a2a.POLL_SECONDS
