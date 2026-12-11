@@ -11,10 +11,14 @@ MATCH (w:EmrWrite)-[:FROM_ENTRY]->(e:DowntimeEntry)
 WHERE $run_id IS NULL OR w.id STARTS WITH $run_id + ':write:'
 OPTIONAL MATCH (d:Decision)-[:LED_TO]->(w)
 OPTIONAL MATCH (a:Approval)-[:APPROVES]->(w)
+OPTIONAL MATCH (f:Flag) WHERE f.id = w.flag_id
+OPTIONAL MATCH (f)-[:CITES]->(c:DowntimeEntry)
+WITH w, e, d, a, f, c ORDER BY c.id
 RETURN w.id AS write_key, w.status AS status, w.source AS written_by,
        e.id AS entry, e.source AS entry_source,
        d.outcome AS decision, d.rule AS rule,
-       coalesce(a.approver, 'not yet approved') AS approved_by
+       coalesce(a.approver, 'not yet approved') AS approved_by,
+       f.id AS flag_id, f.kind AS flag_kind, f.status AS flag_status, collect(c.id) AS cites
 ORDER BY entry, write_key
 """
 
@@ -23,7 +27,20 @@ NODE_KEYS: dict[str, str] = {"Medication": "code"}
 
 
 def provenance(conn: relate.Connection, run_id: str | None = None) -> list[dict]:
-    return rows(conn, PROVENANCE, {"run_id": run_id})
+    """One row per EmrWrite. Flag columns (`flag_id`, `flag_kind`, `flag_status`, `cites`) are null
+    unless a Flag backs the write; `cites` lists every DowntimeEntry ID the flag CITES, sorted."""
+    out = rows(conn, PROVENANCE, {"run_id": run_id})
+    for r in out:
+        if r["flag_id"] is None:
+            r["cites"] = None
+    return out
+
+
+def provenance_line(row: dict) -> str:
+    """The demo's one-line reading of a row, e.g.
+    `E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved`."""
+    flag = f"{row['flag_kind']} | cites {', '.join(row['cites'] or [])}" if row.get("flag_id") else "no flag"
+    return f"{row['entry']} | {row['status']} | {flag} | decision {row['decision']} | {row['approved_by']}"
 
 
 def duplicate_report(conn: relate.Connection) -> list[dict]:

@@ -20,7 +20,7 @@ from src.contracts import (
 )
 from src.emr_mock import MockEmr
 from src.graph.conn import connect, rows
-from src.graph.queries import duplicate_report, provenance
+from src.graph.queries import duplicate_report, provenance, provenance_line
 from src.graph.repo import RelateDowntimeLog, upsert_entry
 from src.graph.seed import seed
 
@@ -217,6 +217,30 @@ def test_end_to_end_with_mock_emr_and_late_duplicate(log, tmp_path, monkeypatch)
     assert {r["written_by"] for r in prov} == {"agent"} and {r["entry_source"] for r in prov} == {"paper"}
     cites = _q("MATCH (f:Flag {id: $f})-[:CITES]->(e) RETURN e.id AS e ORDER BY e", {"f": flag_id(RUN, "E-004")})
     assert [c["e"] for c in cites] == ["E-004", "E-004P"]
+    by_entry = {r["entry"]: r for r in prov}
+    assert provenance_line(by_entry["E-004"]) == (
+        "E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved"
+    )
+    assert provenance_line(by_entry["E-003"]) == (
+        "E-003 | FLAGGED | CONTRADICTION | cites E-003 | decision CONTRADICTED | not yet approved"
+    )
+    dup, conflict = by_entry["E-004"], by_entry["E-003"]
+    assert (dup["flag_id"], dup["flag_kind"], dup["flag_status"], dup["cites"]) == (
+        flag_id(RUN, "E-004"),
+        "DUPLICATE",
+        "OPEN",
+        ["E-004", "E-004P"],
+    )
+    assert (conflict["flag_id"], conflict["flag_kind"], conflict["flag_status"], conflict["cites"]) == (
+        flag_id(RUN, "E-003"),
+        "CONTRADICTION",
+        "OPEN",
+        ["E-003"],
+    )
+    for unflagged in ("E-001", "E-002"):
+        r = by_entry[unflagged]
+        assert (r["flag_id"], r["flag_kind"], r["flag_status"], r["cites"]) == (None, None, None, None)
+    assert len(prov) == 4  # the CITES fan-out never multiplies rows
 
 
 def test_scripts_seed_twice_then_verify(tmp_path):
