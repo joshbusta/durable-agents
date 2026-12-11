@@ -71,11 +71,16 @@ def check_graph(graph: Path, worker_up: bool) -> Check:
         return False, "demo graph seeded", f"{graph} missing or empty: make demo-reset"
     if worker_up:
         return True, "demo graph seeded", f"{graph} present (contents not readable while the worker holds it)"
-    from src.graph.conn import connect, rows
+    import relate
+
+    from src.graph.conn import rows
 
     try:
-        with connect(graph) as conn:
+        conn = relate.connect(str(graph), read_only=True)  # no checkpoint of a crashed worker's changes
+        try:
             n = {label: rows(conn, f"MATCH (n:{label}) RETURN count(n) AS n")[0]["n"] for label in ("Patient", "Order")}
+        finally:
+            conn.close()
     except Exception as e:  # noqa: BLE001 - a locked or unreadable file is a failed check, not a crash
         return False, "demo graph seeded", f"{graph}: {type(e).__name__}: {e}"
     ok = all(n.values())
