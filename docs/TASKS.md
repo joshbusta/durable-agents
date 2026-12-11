@@ -57,13 +57,14 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Gotchas: a pre-T-10c ledger (no attempts) still reports; a newer attempt that only has run 1 lines (still running or interrupted) does not replace a complete one.
   - Resume note: Made durable-vs-naive token savings tamper-resistant: the baseline runs once per run ID, and the report counts only one complete attempt even in an append-only ledger with repeats. Covered by 8 offline tests and an offline proxy run.
 
-### T-09: Nasiko integration attempt (timeboxed 30 min)
-- Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko (cut from cc/T-05b-ledger, PR #15)   | Est: 0.5h (timebox 13:33–14:03)   | Claimed: 13:41
-- Depends on: T-05b (cc). Needs Docker Desktop. **Unblocked by the human (13:55): answer Q1 by trying it.**
-- Plan: 1) Nasiko via docker compose; set `OTEL_EXPORTER_OTLP_ENDPOINT` (+ `OTEL_SERVICE_NAME=emr-reconciler`) to its OTel collector; the runner already emits `LLM.completion` spans. Check spans, token counts, and whether a resumed run is one trace or two. 2) If no spans or no tokens within 30 min: `src/tracing.py` Nasiko tracer on the Flows API (`POST /api/flows`, `/api/flows/{id}/steps`), fed from `LedgerRecord`s. Record the result as Q1's answer (ARCHITECTURE §4, applied on main after merge).
-- Touches: src/tracing.py, tests/test_tracing.py, src/app.py (env-gated `setup_telemetry` call only), .env.example (Nasiko/OTel vars), docs/DEMO.md (setup notes), docs/changes/cc-T-09-nasiko.md
-- Touches: src/app.py (tracer wiring), docker-compose or Nasiko setup notes in docs/DEMO.md, .env.example (Nasiko vars)
-- Acceptance: after a `cc-emr-<n>` crash run, Nasiko shows the pre-crash and post-restart steps, with tokens per LLM call, and the replayed steps are visibly absent from the post-restart segment.
+### T-09: Nasiko integration (**required**, human decision 14:10)
+- Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1.5h   | Claimed: 13:41, re-scoped 14:10
+- Depends on: T-05b (merged). Needs Docker Desktop.
+- Goal: a durable crash run visible in Nasiko with per-LLM-call tokens, the pre-crash vs. post-restart split, and proof that only the interrupted call is re-billed.
+- Plan A (timebox 60 min from Nasiko reachable): package the agent for Nasiko (`nasiko/`: A2A entrypoint, AgentCard.json, Dockerfile) and run it there. LLM calls go through our ledger proxy inside the container, which injects the inbound A2A `traceparent` (per run_id) into Nasiko's gateway. Hard blockers → Plan B: no persistent volume across restart (Q-B), or no headless Dapr sidecar to Catalyst from the container (Q-C).
+- Plan B (fallback, always ships): agent stays local; `scripts/publish_nasiko.py --run-id …` publishes the ledger to Nasiko after a run (OTLP spans with token attributes, or the Flows API), never from workflow code.
+- Touches: nasiko/ (new), src/tracing.py, scripts/publish_nasiko.py, tests/test_tracing.py, tests/test_publish_nasiko.py, src/app.py (env-gated hooks only, default off), .env.example (Nasiko/OTel vars), docs/DEMO.md (Nasiko section), docs/changes/cc-T-09-nasiko.md
+- Acceptance: after a `cc-emr-<n>` crash run, Nasiko shows the pre-crash and post-restart calls with tokens per LLM call, and only the interrupted call appears twice. Local demo unchanged (local crash test re-run at the end).
 - Handoff: _(empty)_
 
 ### T-11: Measure durable vs. naive (real numbers)
@@ -80,42 +81,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Acceptance: the `make token-report` output is pasted into the handoff. Tag `l4-green`.
 - Status: devin part **merged** in PR #16 (https://github.com/joshbusta/durable-agents/pull/16): `GET /tokens?run_id=` returns `src.token_report.summarize($LLM_LEDGER_PATH, run_id)` (422 on a bad run_id, empty totals when there is no ledger). Steps 1-4 (live runs + numbers) are cc's; see T-10b's handoff for the commands.
 - Handoff: _(empty)_
-
-### T-05b: Ledger on `LedgerRecord` + caller attribution + live crash test (follow-up to T-05)
-- Layer: L4   | Owner: cc   | Branch: cc/T-05b-ledger   | Est: 1h   | Claimed: 14:05
-- Depends on: T-05 (merged, PR #10), L4 contract (`LedgerRecord`, on main)
-- Touches: src/llm_ledger/ledger.py, src/llm_ledger/proxy.py, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, src/agent.py (`configure_llm_routing` only), Makefile (`llm-proxy` line only), .env.example, docs/changes/cc-T-05b-ledger.md. Not `src/llm_ledger/report.py` / `scripts/token_report.py` / `scripts/baseline_run.py` (T-10b, devin).
-- Contents:
-  - The proxy writes `LedgerRecord` lines. Callers identify themselves by URL path `/c/<segment>/<agent_id>/<pid>/<boot_id>/v1`, which `configure_llm_routing` builds from `LLM_BASE_URL` (proxy root) with a per-process `boot_id`. `run_id` comes from `find_run_id(messages)`, `prompt_hash` from `prompt_hash(messages, tools)`, and `usd` from `PRICE_IN_PER_MTOK`/`PRICE_OUT_PER_MTOK` (live only).
-  - Segment marks (`/ledger/mark`) are replaced by `segment` + `boot_id`. Coordinate with T-10b.
-- Acceptance: `make check`. Live (`gpt-4o-mini`) crash test on `cc-emr-<n>`: the ledger shows the pre-crash calls under boot_id A, exactly one re-run hash under boot_id B, and no repeats of finished calls. Counts in the handoff.
-- Status: **PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/15.**
-- Handoff (cc):
-  - Works:
-    - The proxy writes `LedgerRecord` lines. Callers use `/c/<segment>/<agent_id>/<pid>/<boot_id>/v1` (`src/llm_ledger/caller.py`); plain `/v1` returns 400.
-    - **run_id attribution:** the first run ID in the system/user messages (`find_run_id`). The task prompt always names it, and the runner gives no other channel (no headers, one `OPENAI_BASE_URL` per process).
-    - `boot_id` is random once per process. `configure_llm_routing(segment)`: worker `durable`, baseline `naive`.
-    - `LLM_SLOW_CALL=<n>` holds the n-th call of a run once, after it is ledgered (chaos knob for crashing mid-LLM-call).
-    - `make run`: command-line env now wins over `.env`.
-  - **Live crash test `cc-emr-7`** (gpt-4o-mini, killed while LLM call #3 was held):
-    - Boot A (pid 18721): 3 calls, 3021+164 tokens, $0.000552.
-    - Boot B (pid 19009): 3 calls, 4631+285 tokens, $0.000866.
-    - **Exactly 1 re-run hash** (`56523a590680`, 1084+124 tokens, $0.000237). 2 replayed. **0 finished calls repeated.**
-    - Total 6 calls, 7652+449 tokens, $0.001417.
-    - Each tool START once across both processes. Attach 200. `verify-graph` 0 duplicates. 2 EMR agent records.
-  - Verify:
-    1. `make check` (153 passed).
-    2. Start the proxy: `LLM_MODE=live LLM_PROXY_PORT=8011 LLM_LEDGER_PATH=data/llm_calls.cc.jsonl LLM_SLOW_CALL=3 LLM_SLOW_SECONDS=25 make llm-proxy`.
-    3. Start the worker: `LLM_BASE_URL=http://localhost:8011/v1 LLM_MODE=live CRASH_AT=none make run`, then `/crash/run {"id":"cc-emr-<n>"}`.
-    4. When the proxy prints `SLOW LLM CALL`, `POST /crash/kill`. Restart and re-attach.
-    5. Group the ledger by `boot_id`.
-  - Left: T-10b (devin) reads these lines. After #15 merges, cc updates ARCHITECTURE on main (§2 proxy row, §4 Q1 after T-09).
-  - Gotchas:
-    - A crash inside a **tool** re-runs 0 LLM calls (the LLM turn that asked for the tool is already in history). Use `LLM_SLOW_CALL` to show the 1-re-run case.
-    - Live gpt-4o-mini batches tool calls, so a run is ~5 distinct prompts, not 11.
-    - The proxy keeps running across worker restarts; restart the proxy to re-arm `LLM_SLOW_CALL`.
-    - In `.env`, never put a comment after an empty value (`KEY=   # …`): python-dotenv reads the comment as the value.
-  - Resume note: (cc) Built an attributed per-call LLM ledger (boot ID + prompt hash) that proves, in a live gpt-4o-mini crash test, exactly 1 interrupted call re-billed and 0 completed calls repeated after a hard kill and resume.
 
 ## Ready (claimable, dependencies met)
 
@@ -371,6 +336,42 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-05b: Ledger on `LedgerRecord` + caller attribution + live crash test (follow-up to T-05)
+- Layer: L4   | Owner: cc   | Branch: cc/T-05b-ledger   | Est: 1h   | Claimed: 14:05
+- Depends on: T-05 (merged, PR #10), L4 contract (`LedgerRecord`, on main)
+- Touches: src/llm_ledger/ledger.py, src/llm_ledger/proxy.py, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, src/agent.py (`configure_llm_routing` only), Makefile (`llm-proxy` line only), .env.example, docs/changes/cc-T-05b-ledger.md. Not `src/llm_ledger/report.py` / `scripts/token_report.py` / `scripts/baseline_run.py` (T-10b, devin).
+- Contents:
+  - The proxy writes `LedgerRecord` lines. Callers identify themselves by URL path `/c/<segment>/<agent_id>/<pid>/<boot_id>/v1`, which `configure_llm_routing` builds from `LLM_BASE_URL` (proxy root) with a per-process `boot_id`. `run_id` comes from `find_run_id(messages)`, `prompt_hash` from `prompt_hash(messages, tools)`, and `usd` from `PRICE_IN_PER_MTOK`/`PRICE_OUT_PER_MTOK` (live only).
+  - Segment marks (`/ledger/mark`) are replaced by `segment` + `boot_id`. Coordinate with T-10b.
+- Acceptance: `make check`. Live (`gpt-4o-mini`) crash test on `cc-emr-<n>`: the ledger shows the pre-crash calls under boot_id A, exactly one re-run hash under boot_id B, and no repeats of finished calls. Counts in the handoff.
+- Status: **merged** (PR #15, https://github.com/joshbusta/durable-agents/pull/15). ARCHITECTURE §2 proxy row updated on main.
+- Handoff (cc):
+  - Works:
+    - The proxy writes `LedgerRecord` lines. Callers use `/c/<segment>/<agent_id>/<pid>/<boot_id>/v1` (`src/llm_ledger/caller.py`); plain `/v1` returns 400.
+    - **run_id attribution:** the first run ID in the system/user messages (`find_run_id`). The task prompt always names it, and the runner gives no other channel (no headers, one `OPENAI_BASE_URL` per process).
+    - `boot_id` is random once per process. `configure_llm_routing(segment)`: worker `durable`, baseline `naive`.
+    - `LLM_SLOW_CALL=<n>` holds the n-th call of a run once, after it is ledgered (chaos knob for crashing mid-LLM-call).
+    - `make run`: command-line env now wins over `.env`.
+  - **Live crash test `cc-emr-7`** (gpt-4o-mini, killed while LLM call #3 was held):
+    - Boot A (pid 18721): 3 calls, 3021+164 tokens, $0.000552.
+    - Boot B (pid 19009): 3 calls, 4631+285 tokens, $0.000866.
+    - **Exactly 1 re-run hash** (`56523a590680`, 1084+124 tokens, $0.000237). 2 replayed. **0 finished calls repeated.**
+    - Total 6 calls, 7652+449 tokens, $0.001417.
+    - Each tool START once across both processes. Attach 200. `verify-graph` 0 duplicates. 2 EMR agent records.
+  - Verify:
+    1. `make check` (153 passed).
+    2. Start the proxy: `LLM_MODE=live LLM_PROXY_PORT=8011 LLM_LEDGER_PATH=data/llm_calls.cc.jsonl LLM_SLOW_CALL=3 LLM_SLOW_SECONDS=25 make llm-proxy`.
+    3. Start the worker: `LLM_BASE_URL=http://localhost:8011/v1 LLM_MODE=live CRASH_AT=none make run`, then `/crash/run {"id":"cc-emr-<n>"}`.
+    4. When the proxy prints `SLOW LLM CALL`, `POST /crash/kill`. Restart and re-attach.
+    5. Group the ledger by `boot_id`.
+  - Left: T-10b (devin) reads these lines. After #15 merges, cc updates ARCHITECTURE on main (§2 proxy row, §4 Q1 after T-09).
+  - Gotchas:
+    - A crash inside a **tool** re-runs 0 LLM calls (the LLM turn that asked for the tool is already in history). Use `LLM_SLOW_CALL` to show the 1-re-run case.
+    - Live gpt-4o-mini batches tool calls, so a run is ~5 distinct prompts, not 11.
+    - The proxy keeps running across worker restarts; restart the proxy to re-arm `LLM_SLOW_CALL`.
+    - In `.env`, never put a comment after an empty value (`KEY=   # …`): python-dotenv reads the comment as the value.
+  - Resume note: (cc) Built an attributed per-call LLM ledger (boot ID + prompt hash) that proves, in a live gpt-4o-mini crash test, exactly 1 interrupted call re-billed and 0 completed calls repeated after a hard kill and resume.
 
 ### T-15: Dashboard (chaos controls + run status + tokens + provenance)
 - Layer: L6   | Owner: devin   | Branch: devin/T-15-dashboard   | Est: 2h
