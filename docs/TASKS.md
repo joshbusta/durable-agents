@@ -45,6 +45,21 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+> **L4 plan (human, 13:55): the proof layer.** Diagrid discards token usage, so the LLM proxy + ledger is the only token record. Contract: `LedgerRecord` in `src/contracts.py` (one JSONL line per LLM call that actually executes; re-run = same `prompt_hash` under two `boot_id`s).
+> - **cc:** T-05b ledger on `LedgerRecord` + live crash test (follow-up to T-05, merged in PR #10), then T-09 Nasiko integration attempt (30-min timebox).
+> - **devin:** T-20 provenance shows flags + cited paper entries; T-21 `write_entry` crash-timing guarantee + post-hoc duplicate flag; T-10b/T-11 token_report + baseline_run on `LedgerRecord`.
+> - **CUT:** T-18 supervisor (the T-12 CLI inject script is the demo path), T-08 (its Nasiko backend is folded into T-09).
+
+### T-05b: Ledger on `LedgerRecord` + caller attribution + live crash test (follow-up to T-05)
+- Layer: L4   | Owner: cc   | Branch: cc/T-05b-ledger   | Est: 1h   | Claimed: 14:05
+- Depends on: T-05 (merged, PR #10), L4 contract (`LedgerRecord`, on main)
+- Touches: src/llm_ledger/ledger.py, src/llm_ledger/proxy.py, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, src/agent.py (`configure_llm_routing` only), Makefile (`llm-proxy` line only), .env.example, docs/changes/cc-T-05b-ledger.md. Not `src/llm_ledger/report.py` / `scripts/token_report.py` / `scripts/baseline_run.py` (T-10b, devin).
+- Contents:
+  - The proxy writes `LedgerRecord` lines. Callers identify themselves by URL path `/c/<segment>/<agent_id>/<pid>/<boot_id>/v1`, which `configure_llm_routing` builds from `LLM_BASE_URL` (proxy root) with a per-process `boot_id`. `run_id` comes from `find_run_id(messages)`, `prompt_hash` from `prompt_hash(messages, tools)`, and `usd` from `PRICE_IN_PER_MTOK`/`PRICE_OUT_PER_MTOK` (live only).
+  - Segment marks (`/ledger/mark`) are replaced by `segment` + `boot_id`. Coordinate with T-10b.
+- Acceptance: `make check`. Live (`gpt-4o-mini`) crash test on `cc-emr-<n>`: the ledger shows the pre-crash calls under boot_id A, exactly one re-run hash under boot_id B, and no repeats of finished calls. Counts in the handoff.
+- Handoff: _(empty)_
+
 ### T-17: Worker HTTP API (every demo action is an endpoint)
 - Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h   | Claimed: 13:40
 - Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
@@ -80,6 +95,32 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Resume note: (cc) Found and fixed a same-process lock contention in the embedded graph DB that would have failed agent tool calls under dashboard polling; proven with a regression test and a live crash run under 0.5s polling (233/233 live responses OK).
 
 ## Ready (claimable, dependencies met)
+
+### T-10b: token_report + baseline_run on `LedgerRecord` (follow-up to T-10)
+- Layer: L4   | Owner: devin   | Branch: devin/T-10b-ledger-report   | Est: 1h
+- Depends on: T-10 (merged, PR #11), the L4 contract (on main). The proxy side comes in cc's T-05b; build against `LedgerRecord` fixtures meanwhile.
+- Touches: src/llm_ledger/report.py, scripts/token_report.py, scripts/baseline_run.py, tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, docs/changes/devin-T-10b-ledger-report.md
+- Contents: read `LedgerRecord` lines instead of the old `{seq, segment-mark}` lines. Per run_id: **re-run** = a `prompt_hash` under ≥2 `boot_id`s; **replayed** = first-boot calls whose hash never reappears. Durable vs naive by `segment`. The baseline routes through the proxy with segment `naive`, using the same caller path as the worker (`/c/naive/<agent_id>/<pid>/<boot_id>/v1`; use the helper T-05b adds). Keep the `summarize()` shape for `/tokens` (T-11). Wording per AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
+- Acceptance: `make check`; `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints durable vs naive with re-run and replayed counts.
+- Handoff: _(empty)_
+
+### T-20: Provenance query shows flags + the cited paper entries
+- Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h
+- Depends on: T-06, T-07 (merged)
+- Touches: src/graph/queries.py (provenance query), tests/test_graph.py, docs/changes/devin-T-20-provenance-flags.md. Not `src/worker_api.py`: `/provenance` passes the rows through unchanged.
+- Contents: each provenance row also carries the Flag behind a FLAGGED write (`flag_id`, `kind`, `status`) and the IDs of every paper entry the flag cites (e.g. E-004 + E-004P), opaque IDs only (§6b). Keep the existing columns and the `$run_id` filter; rows for unflagged writes keep the flag columns null.
+- Acceptance: `make check`, with tests for a CONTRADICTION flag (cites E-003) and a DUPLICATE flag (cites E-004 + E-004P).
+- Handoff: _(empty)_
+
+### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
+- Layer: L5   | Owner: devin   | Branch: devin/T-21-write-timing   | Est: 1h
+- Depends on: T-07, T-12 (merged). **Needs crash test by cc.**
+- Touches: src/tools/write_entry.py, tests/test_write_timing.py (new), docs/changes/devin-T-21-write-timing.md
+- Contents (human's spec; ask under Questions if the scope is unclear):
+  - **Crash-timing guarantee:** exactly one EMR record per write_key, whatever point inside `write_entry` the process dies at (before the EMR write, between the EMR write and `record_write`, after `record_write`). Prove each window with a test that simulates the crash and re-runs the tool.
+  - **Post-hoc duplicate flag:** if a late paper duplicate (E-004P) appears after the write already landed, the re-run (`ALREADY_WRITTEN` path) still raises an OPEN DUPLICATE Flag citing both entries. Never undoes or auto-resolves the write.
+- Acceptance: `make check`. Then cc runs the crash test.
+- Handoff: _(empty)_
 
 ### T-01 (spec, claimed by cc, see In Progress)
 - Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h
@@ -242,7 +283,8 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Handoff: _(empty)_
 
 ### T-11: Measure durable vs. naive (real numbers)
-- Layer: L4   | Owner: cc   | Branch: cc/T-11-measure   | Est: 0.5h
+- Layer: L4   | Owner: **devin** (report + `/tokens` wiring; reassigned by human 13:55)   | Branch: devin/T-11-measure   | Est: 0.5h
+- Split: devin wires `/tokens` to `summarize()` and produces the report (after T-10b). **cc** runs the live durable crash run and the live baseline on the laptop (only cc can run Diagrid) and posts the ledger counts in TASKS.md.
 - Depends on: T-07, T-10 (T-09 too, if Nasiko is unblocked)
 - Touches: docs/TASKS.md (numbers in the handoff), src/worker_api.py (`/tokens` only), RESUME_BULLETS.md (local, untracked)
 - Steps:
@@ -337,7 +379,8 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Acceptance: two rehearsals pass end to end, and the recording file path is noted in the handoff. Tag `l6-green`.
 - Handoff: _(empty)_
 
-### T-18: Worker supervisor (optional)
+### T-18: Worker supervisor (optional) — **CUT (human, 13:55)**
+- Cut: the T-12 CLI script (`scripts/inject_paper_duplicate.py`) is the demo path for adding E-004P while the worker is down.
 - Layer: L6   | Owner: cc   | Branch: cc/T-18-supervisor   | Est: 1h
 - Depends on: T-17 (and T-12 for `add_late_entry`)
 - Touches: scripts/supervisor.py, tests/test_supervisor.py, Makefile (new `supervisor` target only), .env.example (`SUPERVISOR_PORT`), AGENTS.md (one port-table row and the env var list: `SUPERVISOR_PORT` 8031 cc / 8131 devin / 8030 demo; via the PR, not direct to main)
@@ -357,16 +400,18 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## Blocked
 
-### T-08: Tracing interface + Nasiko backend
+### T-08: Tracing interface + Nasiko backend — **CUT: folded into T-09 (cc) (human, 13:55)**
 - Layer: L4   | Owner: devin   | Branch: devin/T-08-tracing   | Est: 1h
 - Depends on: T-02 · **Blocked on mentor question Q1** (below). The `Tracer` interface, `NoopTracer` and `JsonlTracer` can be built now. Only the Nasiko backend waits.
 - Touches: src/tracing.py, tests/test_tracing.py
 - Acceptance: `make check`. The Nasiko backend is tested against mocked HTTP (`httpx.MockTransport`).
 - Handoff: _(empty)_
 
-### T-09: Nasiko running locally + traces from the durable run
-- Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1h
-- Depends on: T-07, T-08 · **Blocked on Q1.** Also needs Docker Desktop running on the laptop.
+### T-09: Nasiko integration attempt (timeboxed 30 min)
+- Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 0.5h (timebox)
+- Depends on: T-05b (cc). Needs Docker Desktop. **Unblocked by the human (13:55): answer Q1 by trying it.**
+- Plan: 1) Nasiko via docker compose; set `OTEL_EXPORTER_OTLP_ENDPOINT` (+ `OTEL_SERVICE_NAME=emr-reconciler`) to its OTel collector; the runner already emits `LLM.completion` spans. Check spans, token counts, and whether a resumed run is one trace or two. 2) If no spans or no tokens within 30 min: `src/tracing.py` Nasiko tracer on the Flows API (`POST /api/flows`, `/api/flows/{id}/steps`), fed from `LedgerRecord`s. Record the result as Q1's answer (ARCHITECTURE §4, applied on main after merge).
+- Touches: src/tracing.py, tests/test_tracing.py, .env.example (Nasiko/OTel vars), docs/DEMO.md (setup notes)
 - Touches: src/app.py (tracer wiring), docker-compose or Nasiko setup notes in docs/DEMO.md, .env.example (Nasiko vars)
 - Acceptance: after a `cc-emr-<n>` crash run, Nasiko shows the pre-crash and post-restart steps, with tokens per LLM call, and the replayed steps are visibly absent from the post-restart segment.
 - Handoff: _(empty)_

@@ -1,6 +1,6 @@
 """Shared contracts: enums, data models, deterministic IDs, Protocols and tool signatures.
 
-Frozen: changing anything here is its own task and needs an ARCHITECTURE.md changelog line.
+Frozen: changing anything here is its own task and needs a changelog file in docs/changes/ (AGENTS.md rule 10).
 
 Tool inputs and outputs are stored in Diagrid workflow history (cloud), so they carry
 opaque IDs and outcomes only. Clinical detail (code, dose, names) stays in the local
@@ -9,6 +9,8 @@ graph and mock EMR and is looked up by ID (ARCHITECTURE §6b). All data is synth
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Sequence
 from enum import Enum
@@ -183,6 +185,76 @@ def write_key(run_id: str, entry_id: str) -> str:
 
 def flag_id(run_id: str, entry_id: str) -> str:
     return f"{_part('run_id', run_id)}:flag:{_part('entry_id', entry_id)}"
+
+
+# --- LLM call ledger (L4) -----------------------------------------------------------
+
+LEDGER_SEGMENTS = ("durable", "naive")
+LEDGER_MODES = ("mock", "live")
+# Path prefix the proxy requires on every call: <proxy root>/c/<segment>/<agent_id>/<pid>/<boot_id>/v1
+LEDGER_CALLER_PATH = "/c/{segment}/{agent_id}/{pid}/{boot_id}/v1"
+
+
+class LedgerRecord(_Model):
+    """One JSONL line in `$LLM_LEDGER_PATH` per LLM call that ACTUALLY EXECUTES (written by the proxy).
+
+    Diagrid's runner discards token usage, so this ledger is the only token record (ARCHITECTURE §3).
+    A replayed LLM activity never reaches the proxy, so it never gets a line.
+
+    Attribution (how the proxy knows who called):
+    - `segment`, `agent_id`, `pid`, `boot_id` come from the URL path. Each caller points
+      `OPENAI_BASE_URL` at `<proxy root>` + `LEDGER_CALLER_PATH`: the durable worker with
+      segment "durable" (src/agent.py configure_llm_routing), the naive baseline with "naive".
+      `boot_id` is random, created once per process start (outside workflow code), so a restarted
+      worker gets a new one while its pid may even repeat. The proxy rejects calls without this
+      prefix, so no line is ever unattributed.
+    - `run_id` is the first workflow instance ID (`validate_run_id` pattern) found in the system/user
+      messages: the task prompt always names it (src/agent.py task_description). There is no other
+      channel: the runner calls litellm with no headers, and OPENAI_BASE_URL is per process, not
+      per run. None only if no message names a run (the mock refuses such calls).
+    - `prompt_hash` = `prompt_hash(messages, tools)`. A re-run LLM activity gets its input from
+      workflow history, so it hashes identically in the new process.
+
+    Reading the ledger for one run_id:
+    - re-run = a prompt_hash that appears under two (or more) boot_ids: billed more than once.
+    - replayed = a call from the first boot_id whose hash never appears under a later boot_id:
+      finished before the crash, billed once, not repeated after the restart.
+    `usd` = tokens x `PRICE_IN_PER_MTOK` / `PRICE_OUT_PER_MTOK` for live calls; 0.0 for mock calls,
+    whose token counts are deterministic estimates, not billed usage.
+    """
+
+    ts: str  # ISO-8601 UTC with milliseconds, set by the proxy
+    run_id: str | None
+    agent_id: str
+    pid: int = Field(ge=0)
+    boot_id: str = Field(min_length=1)
+    segment: Literal["durable", "naive"]
+    mode: Literal["mock", "live"]
+    model: str
+    prompt_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    prompt_tokens: int = Field(ge=0)
+    completion_tokens: int = Field(ge=0)
+    usd: float = Field(ge=0)
+
+
+def prompt_hash(messages: Sequence[dict], tools: Sequence[dict] | None = None) -> str:
+    """sha256 of the canonical JSON of {messages, tools}: sorted keys, no whitespace, UTF-8."""
+    canonical = json.dumps({"messages": list(messages), "tools": list(tools or [])}, sort_keys=True,
+                           separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def find_run_id(messages: Sequence[dict]) -> str | None:
+    """The first run ID named in a system or user message (LedgerRecord attribution rule)."""
+    for m in messages:
+        if m.get("role") not in ("system", "user"):
+            continue
+        content = m.get("content")
+        text = content if isinstance(content, str) else json.dumps(content)
+        found = _RUN_ID_RE.search(text or "")
+        if found:
+            return found.group(0)
+    return None
 
 
 # --- Protocols ---------------------------------------------------------------------
