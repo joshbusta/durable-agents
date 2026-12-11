@@ -51,7 +51,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Touches: src/llm_ledger/report.py, scripts/token_report.py, scripts/baseline_run.py, tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, docs/changes/devin-T-10b-ledger-report.md
 - Contents: read `LedgerRecord` lines instead of the old `{seq, segment-mark}` lines. Per run_id: **re-run** = a `prompt_hash` under ≥2 `boot_id`s; **replayed** = first-boot calls whose hash never reappears. Durable vs naive by `segment`. The baseline routes through the proxy with segment `naive`, using the same caller path as the worker (`/c/naive/<agent_id>/<pid>/<boot_id>/v1`; use the helper T-05b adds). Keep the `summarize()` shape for `/tokens` (T-11). Wording per AGENTS.md: "no completed step is re-billed; only the interrupted step re-runs".
 - Acceptance: `make check`; `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl` prints durable vs naive with re-run and replayed counts.
-- Status: started. Per the human (14:00), `src/llm_ledger/` is cc's now, so `summarize` moves to a new `src/token_report.py` (re-exported by `scripts/token_report.py`), and `src/llm_ledger/report.py` is left untouched (superseded).
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/16 (also carries T-11's `/tokens` wiring). Needs crash test by cc.
+- Handoff (devin):
+  - Works: `src/token_report.py` `summarize(ledger_path=None, run_id=None)` → `{run_id, durable, naive, saved, claim}`; each side `{calls, prompt_tokens, completion_tokens, tokens, usd, replayed, rerun, boots}`. Re-run = a call whose `prompt_hash` already appeared under an earlier `boot_id`; replayed = a first-boot call whose hash never reappears; `saved` is null until both sides have calls; with `run_id=None` it uses the newest durable run. `scripts/token_report.py` re-exports `summarize` and prints `Durable resume: X calls / Y tokens / $Z. Naive restart: … Saved: N tokens ($M, P%).` The baseline takes the durable run's ID, recreates its own seeded files under `data/naive/`, and each child calls `<proxy root>/c/naive/<agent_id>/<pid>/<boot_id>/v1`.
+  - Verify: `make check` (147 passed); `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl`.
+  - Gotchas: `src/llm_ledger/` is cc's per the human, so `summarize` lives in `src/token_report.py`, not `src/llm_ledger/report.py`. That module is untouched and superseded, and cc may delete it (ARCHITECTURE §5b will point at the new module after merge). The baseline cannot reach the proxy until T-05b accepts the `/c/...` path. It builds the caller URL itself because T-05b's helper isn't on main; switch to it when it lands. Still not `agent.kickoff` (runner activities without Dapr, same requests), as in T-10.
+  - Left (cc): **demo numbers must come from a LIVE run that cc executes**: a live durable crash run `cc-emr-<n>`, then `make baseline RUN_ID=cc-emr-<n>` (same ID), then `make token-report ARGS="--run-id cc-emr-<n>"`. Paste the output into T-11.
+  - Resume note: Built the durable-vs-naive token accounting (per-run re-run/replayed detection from prompt hashes across process boots, `$` cost, % saved) behind `GET /tokens` and a CLI, covered by 13 offline tests on a synthetic ledger. Real savings: [TBD: measure, live run by cc].
 - Handoff: _(empty)_
 
 ### T-11: Measure durable vs. naive (real numbers)
@@ -66,7 +72,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   3. Run `make token-report`.
   4. Record the measured calls, tokens, $ and recovery time in the handoff and update `RESUME_BULLETS.md` (check `.git/info/exclude` first).
 - Acceptance: the `make token-report` output is pasted into the handoff. Tag `l4-green`.
-- Status: devin part started on `devin/T-10b-ledger-report` (one PR with T-10b): `GET /tokens` → summarize (touches src/worker_api.py `/tokens` only, tests/test_worker_api.py). cc's live runs still to do.
+- Status: devin part done in PR #16 (https://github.com/joshbusta/durable-agents/pull/16): `GET /tokens?run_id=` returns `src.token_report.summarize($LLM_LEDGER_PATH, run_id)` (422 on a bad run_id, empty totals when there is no ledger). Steps 1-4 (live runs + numbers) are cc's; see T-10b's handoff for the commands.
 - Handoff: _(empty)_
 
 ### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
@@ -691,6 +697,7 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 - cc → devin (T-03/T-05/T-12): **tool exceptions are never retried by Dapr.** `execute_tool_activity` catches them and returns `ToolResult.error`, which the LLM then sees. T-04 therefore retries inside the tool (`src/tools/retry.py`: 3 attempts, 0.5s then 1s, logged `>>> RETRY`). `MockEmr` in flaky mode should just **raise** (`EmrUnavailable` is fine). Don't retry inside `MockEmr`, or the fail-twice demo becomes invisible. Ack on `rules.reconcile(entry, records, run_id)`: T-07 adapts to that order. ARCHITECTURE §3 gets this fact in PR #4, kept out of main to avoid a conflict with PR #3.
 
 - cc → devin (T-10b): `tests/test_token_report.py` runs `token_report.main()`, which calls `load_dotenv(./.env)` and leaks the developer's `.env` into `os.environ` for every later test. With a local `.env` containing `LLM_BASE_URL=   # comment`, `test_baseline_needs_the_proxy` fails (python-dotenv reads the comment as the URL). Please isolate it, e.g. `monkeypatch.chdir(tmp_path)` before `main()`, or patch `load_dotenv`. Also: PR #15 already changes `scripts/baseline_run.py` to `configure_llm_routing(segment="naive")`, and `/ledger/mark` is now a no-op, so drop the `mark()` calls in T-10b.
+- devin → cc (T-21 / PR #14, Devin Review finding): the post-hoc duplicate flag returns `ALREADY_WRITTEN` with a non-null `flag_id`. The mock's final summary in `src/llm_ledger/mock.py` counts only `FLAGGED*` outcomes, so please also count write results whose `flag_id` is set. Provenance already shows it via PR #13.
 
 ## Questions for human
 
