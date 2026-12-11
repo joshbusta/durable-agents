@@ -6,7 +6,7 @@ DEV_FILE ?= dev-emr.cc.yaml
 # Lint only our own code, never the unchanged quickstart files (main.py, crash_test.py).
 LINT_PATHS := $(wildcard src scripts tests)
 
-.PHONY: help check lint test crash-test l1-app verify-graph run llm-proxy seed baseline token-report demo-reset
+.PHONY: dashboard help check lint test crash-test l1-app verify-graph run llm-proxy seed baseline token-report demo-reset
 
 help:
 	@grep -E '^[a-z0-9-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-14s %s\n",$$1,$$2}'
@@ -51,6 +51,9 @@ baseline: ## Naive full-restart baseline run (RUN_ID=devin-emr-<n>)
 
 token-report: ## Durable vs naive tokens/$ report (ARGS="--app-log ... --baseline-log ...")
 	uv run python scripts/token_report.py $(ARGS)
+
+dashboard: ## Demo dashboard on $$CHAOS_PORT, HTTP client of the worker (ARGS="--run-id devin-emr-<n>")
+	uv run python scripts/dashboard.py $(ARGS)
 
 demo-reset: ## Fresh demo graph + EMR, seeded
 	@echo "not yet (T-16)"
