@@ -19,7 +19,10 @@ BACKSTORY = (
     "fixed rules; you only sequence them and report. Always pass the run_id you were given, exactly. "
     "Use only entry_ids returned by load_queue. Never skip an entry and never call write_entry for an "
     "entry before its reconcile_entry. Conflicts are flagged for a clinician by the tools; do not try "
-    "to resolve them. When every entry has a write_entry result, stop calling tools and give the summary."
+    "to resolve them. Call write_entry for EVERY entry_id whatever reconcile_entry returned, including "
+    "DONE_ON_PAPER and CONTRADICTED: write_entry re-checks fresh state and records the outcome, so never "
+    "decide an outcome yourself. When every entry has a write_entry result, stop calling tools and give "
+    "the summary using only the outcomes write_entry returned."
 )
 
 
@@ -55,7 +58,8 @@ def build_agent() -> Agent:
 def task_description(run_id: str) -> str:
     return (
         f"Reconcile the EMR downtime queue for run_id {run_id}. Call load_queue, then fetch_emr_state, then "
-        "reconcile_entry and write_entry for every entry_id. Finish with a one-line-per-entry summary of "
+        "reconcile_entry and write_entry for every entry_id (write_entry for ALL of them, even when "
+        "reconcile_entry says DONE_ON_PAPER or CONTRADICTED). Finish with a one-line-per-entry summary of "
         "entry_id and write outcome (IDs and outcomes only)."
     )
 

@@ -12,7 +12,6 @@ from crewai.tools import tool
 from src.contracts import (
     CheckOutcome,
     Decision,
-    EmrRecord,
     FlagKind,
     WriteOutcome,
     WriteResult,
@@ -20,6 +19,7 @@ from src.contracts import (
     write_key,
 )
 from src.crash import slow_point
+from src.emr_mock import record_from_entry
 from src.tools._common import log_line, queued_entry
 from src.tools.deps import Deps, get_deps
 from src.tools.retry import with_retries
@@ -72,9 +72,7 @@ def write_entry_impl(run_id: str, entry_id: str, deps: Deps | None = None) -> st
                     cited=cited)
 
     # 4. Write once. The record ID is deterministic and the EMR write is idempotent by key.
-    record = EmrRecord(id=f"R-{run_id}-{entry.id}", patient_id=entry.patient_id, kind=entry.kind,
-                       code=entry.code, dose=entry.dose, status="active", recorded_at=entry.recorded_at,
-                       write_key=key, source="agent")
+    record = record_from_entry(entry, key)
     stored = with_retries("write_entry:write", lambda: deps.emr.write(record, key))
     return done(WriteOutcome.WRITTEN, emr_record_id=stored.id)
 

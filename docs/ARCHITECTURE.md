@@ -10,7 +10,7 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 
 | Component | Role | Status |
 |---|---|---|
-| CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on in-memory stubs (`src/stubs.py`); real EMR/graph in T-07 |
+| CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on the real `MockEmr` + `src.rules` + `src.fixtures` (T-07 phase 1); downtime log is an in-memory stand-in until T-06 |
 | `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [built] `src/app.py`, app ID `emr-reconciler`; crash test green (`cc-emr-1`) |
 | Diagrid Catalyst | Stores workflow history in the cloud (code, graph and EMR stay local) | [built] project `durable-agents`, agents `venue-scout` (L1) and `emr-reconciler` |
 | Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [planned] |
@@ -151,7 +151,7 @@ src/emr_mock.py       # JSON-file mock EMR with up/down/flaky
 src/llm_ledger/       # OpenAI-compatible mock/passthrough proxy + JSONL ledger
 src/graph/            # relate connection, repo (MERGE-only), queries
 src/tools/            # @tool wrappers, one file per tool (+ deps.py: the one place backends are wired; retry.py; _common.py)
-src/stubs.py          # TEMPORARY in-memory EMR/log/rules until T-07
+src/stubs.py          # TEMPORARY in-memory downtime log (over src/fixtures.py) until T-07 phase 2 / T-06
 src/agent.py          # build_agent(), configure_llm_routing() (LLM_BASE_URL -> OPENAI_BASE_URL)
 src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py)
 src/app.py            # runner + /crash/run, /crash/kill (+ /approve, stretch)
@@ -179,3 +179,4 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 - 2026-12-11: §3 runner internals (no base_url, usage discarded, native tools, sequential tool calls, built-in OTel) from reading diagrid 0.5.0 source (cc, T-04).
 - 2026-12-11: T-04 built the agent + tools on stubs; §3 adds that tool exceptions are never retried by Dapr, so retries happen inside tools (cc).
 - 2026-12-11: T-03 (devin): `src/fixtures.py`, `src/rules.py`, `src/emr_mock.py`. `rules.reconcile(entry, emr_records, run_id)` takes `run_id` because `ReconcileResult` needs `run_id`/`decision_id`. Rule IDs `R1_ALREADY_IN_EMR` / `R2_DISCONTINUED_IN_EMR` / `R3_DOSE_MISMATCH_IN_EMR` / `R4_NOT_IN_EMR`. `MockEmr` seeds itself from `fixtures.EMR_RECORDS` when `$EMR_PATH` is missing; agent-written record IDs are `EMR-<write_key>` (`emr_mock.record_from_entry`).
+- 2026-12-11: T-07 phase 1: tools run on the real JSON `MockEmr` (EMR writes now survive crashes), `src.rules` and `src.fixtures`; agent record IDs are `EMR-<write_key>`. The prompt now requires `write_entry` for every entry, because the LLM had skipped it for DONE_ON_PAPER (cc).

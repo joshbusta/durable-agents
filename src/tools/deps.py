@@ -1,12 +1,16 @@
 """What the tools talk to: EMR client, downtime log, and the two rule functions.
 
-One process-wide set, built lazily. T-04 wires the in-memory stubs; T-07 swaps in
-MockEmr (T-03) + RelateDowntimeLog (T-06) + src.rules (T-03) here and nowhere else.
-Tests call `set_deps()` with a fresh set.
+The ONE place backends are wired. One process-wide set, built lazily:
+  - EMR:   MockEmr (T-03), a JSON file at $EMR_PATH (default data/emr.<AGENT_ID>.json). Survives crashes.
+  - rules: src.rules (T-03), pure, no LLM.
+  - log:   InMemoryDowntimeLog over src.fixtures (stand-in) until T-07 phase 2 swaps in
+           RelateDowntimeLog (T-06).
+Tests call `set_deps()` with their own set (e.g. `build_deps(emr_path=tmp)`).
 """
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -22,22 +26,33 @@ class Deps:
     check_before_write: Callable[[DowntimeEntry, Sequence[EmrRecord], Sequence[DowntimeEntry], str], CheckVerdict]
 
 
+def default_emr_path() -> str:
+    return os.environ.get("EMR_PATH") or f"data/emr.{os.environ.get('AGENT_ID') or 'local'}.json"
+
+
+def build_deps(emr_path: str | None = None, log: DowntimeLog | None = None) -> Deps:
+    from src import rules
+    from src.emr_mock import MockEmr
+    from src.stubs import InMemoryDowntimeLog
+
+    return Deps(
+        emr=MockEmr(emr_path or default_emr_path()),
+        log=log if log is not None else InMemoryDowntimeLog(),
+        # rules.reconcile takes run_id last (T-03); the tools call reconcile(run_id, entry, records).
+        reconcile=lambda run_id, entry, records: rules.reconcile(entry, records, run_id),
+        check_before_write=rules.check_before_write,
+    )
+
+
 _lock = threading.Lock()
 _deps: Deps | None = None
-
-
-def stub_deps() -> Deps:
-    from src.stubs import InMemoryDowntimeLog, InMemoryEmr, stub_check_before_write, stub_reconcile
-
-    return Deps(emr=InMemoryEmr(), log=InMemoryDowntimeLog(), reconcile=stub_reconcile,
-                check_before_write=stub_check_before_write)
 
 
 def get_deps() -> Deps:
     global _deps
     with _lock:
         if _deps is None:
-            _deps = stub_deps()
+            _deps = build_deps()
         return _deps
 
 
