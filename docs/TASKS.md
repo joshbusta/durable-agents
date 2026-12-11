@@ -45,6 +45,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-19: Conflict-free docs (changelog files per PR; ARCHITECTURE body edits go to main)
+- Layer: process   | Owner: cc   | Branch: cc/T-19-docs-no-conflicts   | Est: 0.25h   | Claimed: 13:25 (human asked for it)
+- Touches: AGENTS.md (rules 5, 6, new rule 10, DoD #4), docs/ARCHITECTURE.md (header sentence, §7 layout line, Changelog section → pointer), docs/changes/ (new)
+- Why: every PR appended to the one changelog list at the bottom of ARCHITECTURE.md, so parallel PRs from cc and devin always conflicted.
+- Handoff: _(in progress)_
+
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-phase2 (phase 1 was cc/T-07-wire-backends)   | Est: 1h   | Claimed: 12:46, phase 2 13:05
 - Touches (phase 2): src/tools/deps.py, src/stubs.py (delete), tests/test_tools.py, dev-emr.cc.yaml + dev-emr.demo.yaml (`RELATE_PATH`/`EMR_PATH` env lines only), docs/ARCHITECTURE.md. Not `src/app.py` / `src/worker_api.py` (T-17 is unclaimed; `/paper-entries` + `/provenance` wiring moves to T-17, since the endpoints don't exist yet).
