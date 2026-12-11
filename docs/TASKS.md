@@ -64,7 +64,23 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-backends   | Est: 1h   | Claimed: 12:46
 - Touches: src/tools/, src/stubs.py (shrinks now, deleted in phase 2), tests/test_tools_stub.py → tests/test_tools.py. Not `src/app.py` (left to T-17). T-17 also touches `src/stubs.py`, so whichever lands second rebases.
-- Status: **phase 1 started**: real `MockEmr` (JSON file, persists across crashes), `src.rules`, `src.fixtures` wired in `src/tools/deps.py`. The downtime log stays an in-memory, fixture-backed stand-in. **Phase 2 waits for T-06** (claimed by devin 12:45): swap in `RelateDowntimeLog`, delete `src/stubs.py`, `make verify-graph` after the crash test, tag `l3-green`.
+- Status: **phase 1 done, PR open: https://github.com/joshbusta/durable-agents/pull/6.** Phase 2 starts once T-06 (PR #5) merges.
+- Handoff (cc, phase 1):
+  - Works: tools run on the real `MockEmr` (JSON, survives crashes), `src.rules` and `src.fixtures`, all wired in `src/tools/deps.py::build_deps()`. The log is still `InMemoryDowntimeLog` over the fixtures.
+  - Crash test `cc-emr-3`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
+    - E-001's write landed before the crash and was not repeated.
+    - Only `write_entry E-004` re-ran.
+    - `data/emr.cc.json` has exactly 2 agent records (`EMR-cc-emr-3:write:E-001`, `…:E-004`).
+    - Attach returned 200.
+  - Verify: `make check` (62 passed). `rm -f data/emr.cc.json && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue.
+  - Phase 2 (after #5):
+    - `log=RelateDowntimeLog()` in `build_deps`, then delete `src/stubs.py`.
+    - Point tests at a temp `.rl`.
+    - `make seed` before running, stop the app, crash test, then `make verify-graph`.
+    - Tag `l3-green`.
+  - Gotchas:
+    - **The EMR file persists between runs.** A new run ID against an old `data/emr.cc.json` correctly sees earlier agent writes as already in the EMR (`SKIPPED_DONE`). Delete it before a fresh scenario (`make demo-reset` in T-16).
+    - Live LLM finding: without the stricter prompt, `gpt-4o-mini` skipped `write_entry` for DONE_ON_PAPER and reported the outcome itself. The prompt now forbids that. The mock LLM (T-05) should also call `write_entry` for every entry.
 
 ## Ready (claimable, dependencies met)
 
