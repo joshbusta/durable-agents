@@ -45,6 +45,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-10: Naive baseline run + token report
+- Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h   | Claimed: 13:45
+- Touches: scripts/baseline_run.py, scripts/token_report.py, src/llm_ledger/report.py (new file only), tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, Makefile (`baseline`, `token-report` stub lines only), docs/changes/devin-T-10-baseline-report.md
+- Status: started (needs crash test by cc). Full spec under Backlog. Reads only the T-05 ledger line format; branches from main, not stacked on PR #10.
+
 ### T-05: LLM proxy (mock + live passthrough) + call ledger
 - Layer: L2   | Owner: devin   | Branch: devin/T-05-llm-proxy   | Est: 1.5h   | Claimed: 13:30
 - Touches: src/llm_ledger/, scripts/run_llm_proxy.py, tests/test_llm_ledger.py, Makefile (`llm-proxy` stub line only), docs/changes/devin-T-05-llm-proxy.md, .env.example (`MOCK_CALLS_PER_TURN` line)
@@ -229,7 +234,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Tag `l3-green`.
 - Handoff: _(empty)_
 
-### T-10: Naive baseline run + token report
+### T-10 (spec, claimed by devin, see In Progress): Naive baseline run + token report
 - Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h
 - Depends on: T-05, T-04 (`build_agent()`)
 - Touches: scripts/baseline_run.py, scripts/token_report.py, tests/test_token_report.py, Makefile (`baseline`, `token-report` stub lines only)
