@@ -45,11 +45,23 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-23: Demo runbook + reset (human, 14:12)
+- Layer: L5   | Owner: devin   | Branch: devin/T-23-demo-runbook   | Est: 1h   | Claimed: 14:36
+- Touches: scripts/demo_reset.py (new), Makefile (`demo-reset` line only), tests/test_demo_reset.py (new), docs/DEMO.md, docs/changes/devin-T-23-demo-runbook.md
+- Spec (human): `make demo-reset` backs up and recreates data/memory.rl + the demo EMR file, reseeds, EMR mode up, prints the exact emr-42 purge command (DaprWorkflowClient.purge_workflow); refuses if the worker answers /health. docs/DEMO.md: 3-act script, commands, dashboard clicks, timing, talking points, fallbacks, pre-demo checklist. **Needs live check by cc** (purge).
+- Handoff: _(empty)_
+
 ### T-22: A2A adapter for Nasiko (human, 14:12)
 - Layer: L4   | Owner: devin   | Branch: devin/T-22-a2a-adapter   | Est: 1h   | Claimed: 14:16
 - Touches (new files only): nasiko/a2a_server.py, nasiko/AgentCard.json, tests/test_a2a.py, docs/changes/devin-T-22-a2a-adapter.md. Not src/app.py, src/tracing.py, the Dockerfile or anything else on cc's T-09 branch.
 - Spec (human): A2A server (port 8000) serving `/.well-known/agent-card.json` and JSON-RPC `message/send`; "run <id>" → worker `POST /crash/run`, "status <id>" → `GET /runs/{id}`, "report <id>" → `GET /tokens` + `GET /provenance`; worker 202 → "still running, ask again". Inbound W3C `traceparent` written to `$TRACEPARENT_REGISTRY` keyed by run_id, overwritten on every request (cc's proxy reads it). Tests with httpx.MockTransport.
-- Handoff: _(empty)_
+- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/19. **Needs live check by cc** on Nasiko.
+- Handoff (devin, 14:35):
+  - Works: `uv run python nasiko/a2a_server.py [--host] [--port 8000] [--worker $WORKER_URL]`; card at `/.well-known/agent-card.json` (version 0.1.0, `url` = `$A2A_PUBLIC_URL` or request base); JSON-RPC `message/send` (0.3, completed Task like Nasiko's crewai example) and `SendMessage` (1.0). "run/status/report <id>" → worker; 202 / read timeout → "still running, ask again"; worker down → text, not an error. Traceparent registry `$TRACEPARENT_REGISTRY` (default `data/traceparents.json`): `{run_id: {traceparent, tracestate, updated_at}}`, atomic overwrite per request; bad/missing header never clobbers. Format in `docs/changes/devin-T-22-a2a-adapter.md`.
+  - Verify: `make check` (214 passed), or `uv run pytest -q tests/test_a2a.py`.
+  - cc: (1) T-09 proxy: read the registry per LLM call by `find_run_id` and forward `traceparent`; (2) Dockerfile CMD `python nasiko/a2a_server.py --host 0.0.0.0` with `WORKER_URL` pointing at the worker; (3) External-agent option: set `A2A_PUBLIC_URL` to the tunnel URL; (4) add the new vars to `.env.example`.
+  - Gotchas: `nasiko-emr-<n>` is not a valid run ID (frozen contract: `(cc|devin)-emr-N|emr-42`), so the worker returns 400; use `cc-emr-<n>`. `A2A_PORT` 8000 = demo `APP_PORT`: move one of them on the laptop. No a2a-sdk dependency (hand-rolled JSON-RPC on FastAPI/httpx).
+  - Resume note: Exposed the durable agent to Nasiko over the A2A protocol (agent card + JSON-RPC message/send) as a thin HTTP adapter that propagates the inbound W3C trace context per run for gateway tracing, covered by 15 offline tests.
 
 ### T-09: Nasiko integration (**required**, human decision 14:10)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1.5h   | Claimed: 13:41, re-scoped 14:10
