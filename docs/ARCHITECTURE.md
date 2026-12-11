@@ -19,7 +19,9 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 | LLM proxy + ledger (`src/llm_ledger/`) | OpenAI-compatible endpoint. `LLM_MODE=mock`: scripted, deterministic, free. `live`: passes through to OpenAI. Writes one JSONL line per call that **actually executes**, so replayed calls never appear | [planned] |
 | Nasiko | Traces, per-step tokens, before/after comparison (integration path: §4 Q1) | [planned] |
 | Baseline + token report scripts | Same scenario without Diagrid, restarted from zero, for the durable-vs-naive comparison | [planned] |
-| Chaos panel (`scripts/chaos_panel.py`) | Separate process. Buttons: EMR up/down/flaky, kill app, inject paper duplicate (only while app is dead), approve (stretch) | [planned, L6] |
+| Worker HTTP API (`src/worker_api.py`, mounted in `src/app.py`) | Every demo action and read model as an endpoint on the worker (§5b) | [planned, L2: T-17] |
+| Dashboard (`scripts/dashboard.py`, `src/dashboard/`) | Separate process on `$CHAOS_PORT`, HTTP only. Chaos buttons, run status, tokens durable vs naive, provenance table; shows "worker down" when the worker is unreachable | [planned, L6: T-15] |
+| Supervisor (`scripts/supervisor.py`) | Optional, always-alive process on `$SUPERVISOR_PORT`. Starts/restarts the worker, and owns the actions that must happen while the worker is down (adding a late paper entry) | [planned, L6: T-18, optional] |
 
 ## 3. Verified facts about the tools (checked Dec 11)
 
@@ -65,6 +67,26 @@ POST /crash/run {id: run_id, kill_after_seconds?}   (CRASH_AT picks where the sl
 ```
 
 The L5 stand-out scenario: `CRASH_AT=write_entry:E-004`. The agent has already decided E-004 is `STILL_NEEDED` (that decision is in history and is replayed, not re-checked). While the app is dead, `scripts/inject_paper_duplicate.py` adds `E-004P`, a late paper entry for the same medication. On restart, the interrupted `write_entry(E-004)` re-runs, re-reads the downtime log, finds `E-004P` and flags it instead of double-documenting the medication.
+
+In the demo, E-004P is added from the dashboard. Because the worker is down at that moment, the request goes to the supervisor's `POST /paper-entries` (T-18). Without the supervisor, the fallback is the T-12 CLI script.
+
+## 5b. Worker HTTP API [planned, T-17]
+
+Every demo action and every read the dashboard needs is an HTTP endpoint on the worker (`$APP_PORT`). The dashboard and scripts call these endpoints. They never open the `.rl`, EMR or ledger files themselves, because Relate allows one writer per file and the worker is that writer. An endpoint whose backing task has not landed returns **501** (never 404), so the dashboard can grey out its button. Responses carry opaque IDs and statuses only (§6b).
+
+| Endpoint | Body / params | Returns | Real from |
+|---|---|---|---|
+| `GET /health` | — | `{agent_id, pid}`. The dashboard treats a failure or a >1s response as "worker down" | T-17 |
+| `POST /crash/run` | `{id, kill_after_seconds?}` | Starts the run, or attaches to the existing one by ID (200 = result, 202 = still running) | T-04 (built) |
+| `POST /crash/kill` | — | `os._exit(1)` | T-04 (built) |
+| `GET /runs/{id}` | — | `{id, status, steps: [{step, status}], tool_log: [last 20 ">>> TOOL" lines]}`. Status comes from `DaprWorkflowClient` | T-17 |
+| `GET /emr/mode`, `POST /emr/mode` | `{mode: up\|down\|flaky}` | `{mode}`. Reads/writes T-03's mode file `<dir of EMR_PATH>/emr_mode.<AGENT_ID>` | T-17 |
+| `POST /paper-entries` | `{entry_id}`, only IDs in `fixtures.LATE_ENTRIES` (synthetic, no free text) | `{entry_id, added: bool}`. Idempotent MERGE via `paper_entries.add_late_entry` | T-17 on stubs; T-07 Relate; T-12 shared function |
+| `GET /provenance` | `?run_id=` | Rows of the §6 provenance query | T-17 on stubs; T-07 Relate |
+| `GET /tokens` | `?run_id=` | `{durable: {...}, naive: {...}}`, each `{calls, prompt_tokens, completion_tokens, usd, replayed, rerun}`. Reads `$LLM_LEDGER_PATH` (and the baseline segments) read-only via `token_report.summarize` | 501 until T-10 + T-11 |
+| `POST /approve` | `{write_key, approver}` | Approval recorded | 501 until T-14 |
+
+Supervisor (`$SUPERVISOR_PORT`, T-18, optional): `GET /worker` (`{state: up|down|starting, pid, restarts}`), `POST /worker/start`, `POST /worker/restart` (first confirms the old pid has exited and `$APP_PORT` is free), and `POST /paper-entries` (same body as the worker's; **409 while the worker is up**).
 
 ## 6. Graph schema (Relate)
 
@@ -134,9 +156,12 @@ src/agent.py          # build_agent(), configure_llm_routing() (LLM_BASE_URL -> 
 src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py)
 src/app.py            # runner + /crash/run, /crash/kill (+ /approve, stretch)
 src/tracing.py        # Tracer interface (Noop / JSONL / Nasiko)
-src/chaos/            # chaos panel assets
+src/worker_api.py     # §5b endpoints (APIRouter mounted by app.py)
+src/paper_entries.py  # add_late_entry(): shared by the worker, the supervisor and the inject script
+src/dashboard/        # dashboard FastAPI app + static page (HTTP client of §5b only)
 scripts/seed_graph.py scripts/verify_graph.py scripts/run_llm_proxy.py
-scripts/baseline_run.py scripts/token_report.py scripts/inject_paper_duplicate.py scripts/chaos_panel.py
+scripts/baseline_run.py scripts/token_report.py scripts/inject_paper_duplicate.py
+scripts/dashboard.py scripts/supervisor.py
 tests/
 data/                 # *.rl, *.json, *.jsonl, gitignored
 ```
@@ -150,6 +175,7 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 - 2026-12-11: initial architecture from the hackathon brief and the review of the Diagrid package.
 - 2026-12-11: domain switched to EMR_DOWNTIME; verified runner facts (single Agent, no approval hook, hard-coded retry policy, no crash detection, so check-then-write) added to §3; mentor questions Q1–Q3; task board v1 (cc).
 - 2026-12-11: `src/contracts.py` added (T-02, devin): enums (incl. `CheckOutcome` for `check_before_write`), pydantic models, deterministic ID helpers, `EmrClient`/`DowntimeLog` Protocols, 4 tool signature stubs returning opaque-ID JSON (`TOOL_OUTPUT_MODELS`). Contracts are now frozen.
+- 2026-12-11: §5b worker HTTP API (every demo action is an endpoint; 501 until backed); dashboard (T-15, replaces the chaos panel) and optional supervisor (T-18) components; layout updated (cc).
 - 2026-12-11: §3 runner internals (no base_url, usage discarded, native tools, sequential tool calls, built-in OTel) from reading diagrid 0.5.0 source (cc, T-04).
 - 2026-12-11: T-04 built the agent + tools on stubs; §3 adds that tool exceptions are never retried by Dapr, so retries happen inside tools (cc).
 - 2026-12-11: T-03 (devin): `src/fixtures.py`, `src/rules.py`, `src/emr_mock.py`. `rules.reconcile(entry, emr_records, run_id)` takes `run_id` because `ReconcileResult` needs `run_id`/`decision_id`. Rule IDs `R1_ALREADY_IN_EMR` / `R2_DISCONTINUED_IN_EMR` / `R3_DOSE_MISMATCH_IN_EMR` / `R4_NOT_IN_EMR`. `MockEmr` seeds itself from `fixtures.EMR_RECORDS` when `$EMR_PATH` is missing; agent-written record IDs are `EMR-<write_key>` (`emr_mock.record_from_entry`).
