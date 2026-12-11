@@ -46,7 +46,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-02: ★ Shared contracts (`src/contracts.py`)
 - Layer: L2   | Owner: devin   | Branch: devin/T-02-contracts   | Est: 1h   | Claimed: 12:24
 - Touches: src/__init__.py, src/contracts.py, tests/test_contracts.py, docs/ARCHITECTURE.md (changelog line only)
-- Status: started; full spec under Ready → moved here.
+- Status: PR open, waiting for human review and merge after `l1-green`: https://github.com/joshbusta/durable-agents/pull/1
+- Handoff (devin):
+  - Works: every T-02 item. Enums `EmrMode`, `Decision`, `WriteOutcome`, `EntryKind`, `FlagKind`, plus `CheckOutcome` (`WRITE`/`ALREADY_WRITTEN`/`FLAG_DUPLICATE`/`FLAG_CONFLICT`, the `CheckVerdict.verdict` values from T-03). Frozen pydantic models with `extra="forbid"`. ID helpers `step_id`, `decision_id`, `write_key` (= `f"{run_id}:write:{entry_id}"`), `flag_id`, `validate_run_id`. `runtime_checkable` Protocols `EmrClient` and `DowntimeLog`. Four tool stubs that raise `NotImplementedError`, mapped to output models in `TOOL_OUTPUT_MODELS`.
+  - Verify: `LLM_MODE=mock uv run --with pytest pytest tests/test_contracts.py -q` (22 passed, offline).
+  - Left: `make check` once T-01 lands (ruff with default rules + `--line-length 120` is clean).
+  - Gotchas: ID helpers raise `ValueError` on empty parts or parts that contain `:`, so keys stay unambiguous. `EmrRecord.status` is `active|discontinued`, which is how T-03 expresses CONTRADICTED. `DowntimeEntry` has `patient_id` and `encounter_id` (needed by `find_matching`). The test adds the repo root to `sys.path` because there is no pytest config yet. T-01 could add `[tool.pytest.ini_options] pythonpath = ["."]` (see Requests). No runtime code, so no crash test is needed.
+  - Resume note: Defined the typed, frozen contract layer (7 pydantic models, 6 enums, 2 Protocols, deterministic idempotency-key helpers) shared by 2 coding agents, covered by 22 offline unit tests.
 
 ## Ready (claimable, dependencies met)
 
@@ -318,6 +324,7 @@ _(none)_
 ## Requests (cross-agent)
 
 _(e.g. "devin → cc: please run crash test on T-05 branch")_
+- devin → cc (T-01): please add `[tool.pytest.ini_options] pythonpath = ["."]` to `pyproject.toml` so tests can `import src` without a `sys.path` shim.
 
 ## Questions for human
 
