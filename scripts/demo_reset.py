@@ -1,12 +1,17 @@
 """Reset the demo (human only, instance emr-42): back up and recreate the demo graph, EMR and ledger.
 
 Usage: make demo-reset   (or: uv run python scripts/demo_reset.py [--data-dir data] [--port 8000] [--dry-run])
+       make demo-reset ARGS=--purge-command   prints only the emr-42 purge command, changes nothing
+
+Order (emr-42 must be purged BEFORE the reset): a pending emr-42 resumes by itself when the worker starts, so
+purging it after the reset would let a resumed write land in the fresh EMR. So: worker up on the OLD files ->
+purge -> stop the worker -> make demo-reset -> start the worker.
 
 1. Refuses if the demo worker answers http://localhost:<port>/health: it holds the Relate file (one writer).
 2. Moves data/memory.rl, data/emr.json and data/llm_calls.jsonl to data/bak-<UTC stamp>-<name> (still
    gitignored), so a rehearsal's emr-42 calls never leak into the demo's token report.
 3. Recreates data/emr.json from src/fixtures.py, seeds data/memory.rl, writes "up" to data/emr_mode.demo.
-4. Prints the command that purges emr-42 from Diagrid (a finished instance ID can only be attached to).
+4. Prints the purge command again, as a reminder that emr-42 must already be purged.
 
 Demo values are the defaults on purpose (AGENTS.md "Runtime isolation", dev-emr.demo.yaml); .env holds cc's
 values, so it is NOT read here.
@@ -82,7 +87,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data-dir", type=Path, default=Path("data"))
     p.add_argument("--port", type=int, default=DEMO_PORT, help="demo worker port to check (default 8000)")
     p.add_argument("--dry-run", action="store_true", help="show what would move; change nothing")
+    p.add_argument("--purge-command", action="store_true", help="print only the emr-42 purge command and exit")
     args = p.parse_args(argv)
+    if args.purge_command:
+        print(PURGE_COMMAND.format(run_id=DEMO_RUN_ID))
+        return 0
 
     if worker_answers(args.port):
         print(
@@ -98,8 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     args.data_dir.mkdir(parents=True, exist_ok=True)
     print("recreated " + recreate(args.data_dir))
     print(
-        f"\nNext: purge {DEMO_RUN_ID} from Diagrid (needs cc's Diagrid login; run it where the demo worker's Dapr "
-        "env is set, e.g. a second terminal while `make run DEV_FILE=dev-emr.demo.yaml` is up, BEFORE clicking Start):"
+        f"\n{DEMO_RUN_ID} must already be purged from Diagrid: a pending run resumes by itself when the worker starts "
+        "and would write into these fresh files. If you have not purged it, do NOT start the worker on these files: "
+        "start it on the backed-up files, purge, stop it, and run make demo-reset again. Purge command (needs cc's "
+        "Diagrid login; run it where the demo worker's Dapr env is set):"
     )
     print("  " + PURGE_COMMAND.format(run_id=DEMO_RUN_ID))
     return 0

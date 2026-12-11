@@ -70,3 +70,9 @@ def test_purge_command_compiles():
     cmd = demo_reset.PURGE_COMMAND.format(run_id="emr-42")
     code = cmd.split('-c "', 1)[1].rstrip('"')
     compile(code, "<purge>", "exec")
+
+
+def test_purge_command_only_changes_nothing(stale, monkeypatch, capsys):
+    monkeypatch.setattr(demo_reset, "worker_answers", lambda port: True)
+    assert demo_reset.main(["--data-dir", str(stale), "--purge-command"]) == 0
+    assert capsys.readouterr().out.startswith("uv run python -c") and not list(stale.glob("bak-*"))

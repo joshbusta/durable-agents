@@ -25,16 +25,19 @@ dashboard `:8020`, A2A adapter `:8030` (it cannot share 8000 with the worker), `
 - [ ] **Nasiko model key set** in Nasiko's LLM gateway settings, and the agent card loads:
       `curl -s localhost:8030/.well-known/agent-card.json | head`.
 - [ ] **Old worker dead**: `curl -s localhost:8000/health` fails (Relate allows one writer per file).
+- [ ] **`emr-42` purged, BEFORE the reset** (skip if `emr-42` was never started): start the worker (terminal W)
+      on the old files, run `make demo-reset ARGS=--purge-command` and run the command it prints in a terminal with
+      the worker's Dapr env (needs cc's Diagrid login); it prints `emr-42: not found` or `emr-42: purged`. Then stop
+      the worker. Purging after the reset is unsafe: a pending `emr-42` resumes as soon as the worker starts and
+      would write into the fresh EMR. *Needs live check by cc (T-23).*
 - [ ] **Reset**: `make demo-reset`. It refuses while the worker answers `/health`; it moves the old graph, EMR and
-      ledger to `data/bak-<stamp>-*`, reseeds, sets EMR mode `up`, and prints the `emr-42` purge command.
+      ledger to `data/bak-<stamp>-*`, reseeds, sets EMR mode `up`, and reminds you that `emr-42` must already be purged.
 - [ ] **Proxy up** (terminal P) and **ledger path** is `data/llm_calls.jsonl`: the proxy's first line reads
       `>>> LLM proxy: mode=live port=8010 ledger=data/llm_calls.jsonl`.
 - [ ] **Naive baseline recorded** (runs offline from Diagrid, ~1-2 min, live tokens):
       `AGENT_ID=demo LLM_BASE_URL=http://localhost:8010/v1 CRASH_AT=write_entry:E-004 make baseline RUN_ID=emr-42`.
       A second run is refused (exit 3); `ARGS=--replace` redoes it.
-- [ ] **Worker up** (terminal W), then **`emr-42` purged**: run the printed purge command in a terminal with the
-      worker's Dapr env (needs cc's Diagrid login). It prints `emr-42: not found` or `emr-42: purged`.
-      *Needs live check by cc (T-23).*
+- [ ] **Worker up** (terminal W).
 - [ ] **Dashboard up** (terminal D): banner green, EMR `up`, provenance panel empty.
 - [ ] **Backup video** open in a player, paused at 0:00.
 - [ ] Terminal S has the inject command typed, not run:
