@@ -58,10 +58,11 @@ HELP = 'Send "run <id>", "status <id>" or "report <id>", e.g. "run cc-emr-3".'
 
 
 def parse_command(text: str) -> tuple[str, str] | None:
-    """The first command word and the whole run ID: "status of run cc-emr-3" is a status question, and
-    "cc-emr-3-extra" is no run ID at all (never truncated to cc-emr-3)."""
-    verb, run_id = _VERB.search(text), _RUN_ID.search(text)
-    return (verb.group(1).lower(), run_id.group(1)) if verb and run_id else None
+    """The first command word and the first whole run ID after it (else before it): "status of run cc-emr-3"
+    is a status question, "cc-emr-2 is done, run cc-emr-3" runs cc-emr-3, "cc-emr-3-extra" is no run ID."""
+    verb = _VERB.search(text)
+    run_id = verb and (_RUN_ID.search(text, verb.end()) or _RUN_ID.search(text))
+    return (verb.group(1).lower(), run_id.group(1)) if run_id else None
 
 
 def registry_path() -> Path:

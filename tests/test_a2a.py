@@ -193,6 +193,8 @@ def test_json_rpc_errors(make, body, code):
         ("check the status of run cc-emr-3", ("status", "cc-emr-3")),
         ("Report on run cc-emr-3 please", ("report", "cc-emr-3")),
         ("please run emr-42", ("run", "emr-42")),
+        ("cc-emr-2 is done, now run cc-emr-3", ("run", "cc-emr-3")),
+        ("cc-emr-3 status?", ("status", "cc-emr-3")),
         ("run cc-emr-3-extra", None),
         ("run xcc-emr-3_", None),
         ("status", None),
