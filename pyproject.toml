@@ -5,6 +5,7 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "diagrid[crewai]==0.5.0",
     "fastapi==0.136.1",
+    "relate-db==1.6.0",
     "uvicorn[standard]==0.46.0",
 ]
 

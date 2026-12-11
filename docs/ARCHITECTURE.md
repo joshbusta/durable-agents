@@ -13,9 +13,9 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 | CrewAI `Agent` + 4 `@tool`s (`src/agent.py`, `src/tools/`) | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [built] on the real `MockEmr` + `src.rules` + `src.fixtures` (T-07 phase 1); downtime log is an in-memory stand-in until T-06 |
 | `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [built] `src/app.py`, app ID `emr-reconciler`; crash test green (`cc-emr-1`) |
 | Diagrid Catalyst | Stores workflow history in the cloud (code, graph and EMR stay local) | [built] project `durable-agents`, agents `venue-scout` (L1) and `emr-reconciler` |
-| Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [planned] |
-| Mock EMR (`src/emr_mock.py`, JSON file at `$EMR_PATH`) | The "external system" we write to. Mode switch `up` / `down` / `flaky` (flaky = first 2 calls fail, then succeed) | [planned] |
-| Rules (`src/rules.py`) | Pure functions: `reconcile()` and `check_before_write()`. No LLM, zero tokens | [planned] |
+| Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [built] `src/graph/` (T-06): `RelateDowntimeLog`, seed, provenance, `make verify-graph`; wired into tools in T-07 |
+| Mock EMR (`src/emr_mock.py`, JSON file at `$EMR_PATH`) | The "external system" we write to. Mode switch `up` / `down` / `flaky` (flaky = first 2 calls fail, then succeed) | [built] T-03; wired into tools in T-07 |
+| Rules (`src/rules.py`) | Pure functions: `reconcile()` and `check_before_write()`. No LLM, zero tokens | [built] T-03; wired into tools in T-07 |
 | LLM proxy + ledger (`src/llm_ledger/`) | OpenAI-compatible endpoint. `LLM_MODE=mock`: scripted, deterministic, free. `live`: passes through to OpenAI. Writes one JSONL line per call that **actually executes**, so replayed calls never appear | [planned] |
 | Nasiko | Traces, per-step tokens, before/after comparison (integration path: §4 Q1) | [planned] |
 | Baseline + token report scripts | Same scenario without Diagrid, restarted from zero, for the durable-vs-naive comparison | [planned] |
@@ -149,7 +149,7 @@ src/fixtures.py       # hand-written synthetic patients + downtime queue
 src/rules.py          # reconcile() and check_before_write(), pure
 src/emr_mock.py       # JSON-file mock EMR with up/down/flaky
 src/llm_ledger/       # OpenAI-compatible mock/passthrough proxy + JSONL ledger
-src/graph/            # relate connection, repo (MERGE-only), queries
+src/graph/            # relate connection (conn), DowntimeLog repo (MERGE-only), seed, queries (provenance, duplicate report)
 src/tools/            # @tool wrappers, one file per tool (+ deps.py: the one place backends are wired; retry.py; _common.py)
 src/stubs.py          # TEMPORARY in-memory downtime log (over src/fixtures.py) until T-07 phase 2 / T-06
 src/agent.py          # build_agent(), configure_llm_routing() (LLM_BASE_URL -> OPENAI_BASE_URL)
@@ -179,4 +179,5 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 - 2026-12-11: §3 runner internals (no base_url, usage discarded, native tools, sequential tool calls, built-in OTel) from reading diagrid 0.5.0 source (cc, T-04).
 - 2026-12-11: T-04 built the agent + tools on stubs; §3 adds that tool exceptions are never retried by Dapr, so retries happen inside tools (cc).
 - 2026-12-11: T-03 (devin): `src/fixtures.py`, `src/rules.py`, `src/emr_mock.py`. `rules.reconcile(entry, emr_records, run_id)` takes `run_id` because `ReconcileResult` needs `run_id`/`decision_id`. Rule IDs `R1_ALREADY_IN_EMR` / `R2_DISCONTINUED_IN_EMR` / `R3_DOSE_MISMATCH_IN_EMR` / `R4_NOT_IN_EMR`. `MockEmr` seeds itself from `fixtures.EMR_RECORDS` when `$EMR_PATH` is missing; agent-written record IDs are `EMR-<write_key>` (`emr_mock.record_from_entry`).
+- 2026-12-11: T-06 (devin): `src/graph/` + `scripts/seed_graph.py` / `verify_graph.py`; adds `relate-db==1.6.0`. `DowntimeEntry` patient/encounter come from `(Patient)-[:HAS_ENCOUNTER]->(Encounter)<-[:FOR_ENCOUNTER]-(DowntimeEntry)`. `list_queue` returns non-late entries only; late ones are added with `repo.upsert_entry` (for T-12) and seen only by `find_matching`. `EmrWrite` also stores `outcome` and `flag_id`; status maps WRITTEN/ALREADY_WRITTEN→DONE, FLAGGED_*→FLAGGED, SKIPPED_DONE→SKIPPED. `Flag.status` is set to OPEN only on create. Provenance query takes an optional `$run_id` filter.
 - 2026-12-11: T-07 phase 1: tools run on the real JSON `MockEmr` (EMR writes now survive crashes), `src.rules` and `src.fixtures`; agent record IDs are `EMR-<write_key>`. The prompt now requires `write_entry` for every entry, because the LLM had skipped it for DONE_ON_PAPER (cc).
