@@ -4,7 +4,8 @@
 #      ledger line; live calls go to Nasiko's LLM gateway with the run's traceparent.
 #   2. The unchanged worker (python -m src.app on $APP_PORT), in a restart loop: /crash/kill and the
 #      self-kill end the process, the loop brings it back, and Dapr resumes the run from Catalyst.
-#   3. The A2A adapter (nasiko/a2a_server.py, T-22 by devin) on $PORT, in the foreground.
+#   3. The A2A adapter (nasiko/a2a_server.py, T-22 by devin): on loopback behind nasiko/platform_ingress.py
+#      ($PORT) with A2A_AUTH=platform, or directly on $PORT with A2A_TOKEN.
 # All state (Relate graph, mock EMR, ledger) lives on Nasiko's persistent mount, $WORKSPACE.
 set -eu
 
@@ -54,4 +55,19 @@ python scripts/run_llm_proxy.py &
   done
 ) &
 
-exec python nasiko/a2a_server.py --host 0.0.0.0 --port "$PORT" --worker "http://127.0.0.1:$APP_PORT"
+WORKER="http://127.0.0.1:$APP_PORT"
+if [ -n "${A2A_TOKEN:-}" ]; then
+  # Bearer mode (devin's T-22 default when exposed): only callers that send the token get in.
+  exec python nasiko/a2a_server.py --host 0.0.0.0 --port "$PORT" --worker "$WORKER"
+elif [ "${A2A_AUTH:-}" = "platform" ]; then
+  # Uploaded to Nasiko: its proxy sends no bearer, and its server is the sole ingress, so the adapter stays
+  # on loopback and nasiko/platform_ingress.py (x-user-id required on POST) faces the platform network.
+  : "${A2A_INTERNAL_PORT:=8002}"
+  export A2A_UPSTREAM="http://127.0.0.1:$A2A_INTERNAL_PORT"
+  export A2A_PUBLIC_URL="${A2A_PUBLIC_URL:-http://localhost:$PORT/}"
+  python nasiko/a2a_server.py --host 127.0.0.1 --port "$A2A_INTERNAL_PORT" --worker "$WORKER" &
+  exec python nasiko/platform_ingress.py
+else
+  echo ">>> refusing to start: set A2A_AUTH=platform (deployed on Nasiko) or A2A_TOKEN (exposed elsewhere)" >&2
+  exit 2
+fi
