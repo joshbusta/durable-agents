@@ -3,7 +3,8 @@
 Endpoints follow the quickstart's crash_test.py (kept unchanged as the L1 reference):
   POST /crash/run   {id, kill_after_seconds?}  start run `id`, or attach to it if it exists
   POST /crash/kill                              os._exit(1): demo scaffolding, never in a real service
-Where the crash lands is chosen by CRASH_AT (src/crash.py).
+Where the crash lands is chosen by CRASH_AT (src/crash.py). Every other demo action and dashboard
+read lives in src/worker_api.py (ARCHITECTURE §5b).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from pydantic import BaseModel
 from src.agent import EXPECTED_OUTPUT, build_agent, configure_llm_routing, task_description
 from src.contracts import validate_run_id
 from src.crash import crash_target, note_self_kill
+from src.worker_api import router as worker_router
 
 configure_llm_routing()
 agent = build_agent()
@@ -45,6 +47,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+app.state.workflow_client = workflow_client  # read by GET /runs/{id}
+app.include_router(worker_router)
 
 
 @app.get("/")

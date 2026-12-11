@@ -37,3 +37,44 @@ Content-Type: application/json
 
 ### EMR reconciler: kill the app by hand instead
 POST http://localhost:8001/crash/kill
+
+### ── Worker API (ARCHITECTURE §5b, src/worker_api.py) ──────────────────────
+### Liveness: the dashboard treats a failure or a >1s answer as "worker down"
+GET http://localhost:8001/health
+
+### Run status: workflow status, per-step status from the graph, last 20 >>> TOOL lines of this process
+GET http://localhost:8001/runs/cc-emr-1
+
+### EMR mode: read
+GET http://localhost:8001/emr/mode
+
+### EMR mode: set up | down | flaky (flaky = the next 2 calls per operation fail, then succeed)
+POST http://localhost:8001/emr/mode
+Content-Type: application/json
+
+{
+    "mode": "flaky"
+}
+
+### Add the late paper duplicate (only IDs in fixtures.LATE_ENTRIES; idempotent: added=false the 2nd time)
+POST http://localhost:8001/paper-entries
+Content-Type: application/json
+
+{
+    "entry_id": "E-004P"
+}
+
+### Provenance rows for one run (omit run_id for all runs)
+GET http://localhost:8001/provenance?run_id=cc-emr-1
+
+### Tokens durable vs naive: 501 until T-11
+GET http://localhost:8001/tokens
+
+### Clinician approval: 501 until T-14
+POST http://localhost:8001/approve
+Content-Type: application/json
+
+{
+    "write_key": "cc-emr-1:write:E-001",
+    "approver": "RN-SYN-1"
+}
