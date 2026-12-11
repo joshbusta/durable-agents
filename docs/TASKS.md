@@ -81,13 +81,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/17. Needs live smoke by cc (T-16).
 - Handoff (devin):
   - Works: `make dashboard ARGS="--run-id <id> [--worker http://localhost:$APP_PORT] [--supervisor …]"` serves the page on `$CHAOS_PORT`. Panels: tokens (durable vs naive, saved, AGENTS.md claim), provenance (with flag + cites), and run status (steps + last 20 tool lines). Chaos buttons: run, kill, EMR up/down/flaky, E-004P (worker → supervisor → script hint), approve (disabled on 501), and restart (supervisor only). Worker-down state: banner, stale panels, disabled buttons, heartbeat flatline, and auto-recovery.
-  - Verify: `make check` (161 passed); `uv run pytest -q tests/test_dashboard.py` (16 tests, worker/supervisor via `httpx.MockTransport`).
+  - Verify: `make check` (163 passed); `uv run pytest -q tests/test_dashboard.py` (18 tests, worker/supervisor via `httpx.MockTransport`).
   - Left (cc, T-16 live smoke):
     1. Start the worker on `$APP_PORT`, then `make dashboard ARGS="--run-id cc-emr-<n>"`.
     2. Click Start, kill mid-run, and check that the banner and flatline show with panels kept stale.
     3. Restart the worker and check the panels go live again.
     4. Add E-004P while the worker is down. Without T-18 the button is disabled with the script hint, so run the script.
-  - Gotchas: HTTP-only is enforced by `test_dashboard_is_http_only` (AST import check). Tokens/provenance render #16/#13 fields when present and degrade on current main. `/approve` is probed with `POST {}` at most every 10s, which is harmless while it is a 501 stub; T-14 should make an empty body a 422, not an action. `SUPERVISOR_PORT` is not in `.env.example` (not in T-15's touches); add it with T-18.
+  - Gotchas: for the demo (`emr-42`, worker on 8000 per `dev-emr.demo.yaml`), T-16 must pass `--worker http://localhost:8000`, because the default follows `$APP_PORT` (8001 in cc's `.env`). `/api/run` answers 202 when the worker is still waiting on the run (>30s), so click again to attach. Cross-origin POSTs are refused (403). HTTP-only is enforced by `test_dashboard_is_http_only` (AST import check). Tokens/provenance render #16/#13 fields when present and degrade on current main. `/approve` is probed with `POST {}` at most every 10s, which is harmless while it is a 501 stub; T-14 should make an empty body a 422, not an action. `SUPERVISOR_PORT` is not in `.env.example` (not in T-15's touches); add it with T-18.
   - Resume note: Built a live ops dashboard for the durable agent (token savings, provenance with clinician-review flags, crash/chaos controls, worker heartbeat) as a pure HTTP client that keeps stale state through worker crashes, covered by 16 offline tests.
 
 ### T-09: Nasiko integration attempt (timeboxed 30 min)
