@@ -54,6 +54,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Gotchas: ID helpers raise `ValueError` on empty parts or parts that contain `:`, so keys stay unambiguous. `EmrRecord.status` is `active|discontinued`, which is how T-03 expresses CONTRADICTED. `DowntimeEntry` has `patient_id` and `encounter_id` (needed by `find_matching`). The test adds the repo root to `sys.path` because there is no pytest config yet. T-01 could add `[tool.pytest.ini_options] pythonpath = ["."]` (see Requests). No runtime code, so no crash test is needed.
   - Resume note: Defined the typed, frozen contract layer (7 pydantic models, 6 enums, 2 Protocols, deterministic idempotency-key helpers) shared by 2 coding agents, covered by 22 offline unit tests.
 
+### T-03: ★ Synthetic fixtures + rules + mock EMR
+- Layer: L2   | Owner: devin   | Branch: devin/T-03-rules-emr   | Est: 1.5h   | Claimed: 12:38
+- Touches: src/fixtures.py, src/rules.py, src/emr_mock.py, tests/test_rules.py, tests/test_emr_mock.py
+- Status: claimed, not started. The branch will be cut from `devin/T-02-contracts` (it needs `src/contracts.py`) and rebased onto main after T-02 merges. Full spec under Backlog.
+
 ## Ready (claimable, dependencies met)
 
 ### T-01 (spec, claimed by cc, see In Progress)
@@ -108,7 +113,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## Backlog
 
-### T-03: ★ Synthetic fixtures + rules + mock EMR
+### T-03 (spec, claimed by devin, see In Progress): ★ Synthetic fixtures + rules + mock EMR
 - Layer: L2   | Owner: devin   | Branch: devin/T-03-rules-emr   | Est: 1.5h
 - Depends on: T-02
 - Touches: src/fixtures.py, src/rules.py, src/emr_mock.py, tests/test_rules.py, tests/test_emr_mock.py
