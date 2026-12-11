@@ -79,28 +79,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
     - `/paper-entries` works on the worker only while it is up. While it is down, use the supervisor (T-18) or the T-12 script.
   - Resume note: (cc) Found and fixed a same-process lock contention in the embedded graph DB that would have failed agent tool calls under dashboard polling; proven with a regression test and a live crash run under 0.5s polling (233/233 live responses OK).
 
-### T-10: Naive baseline run + token report
-- Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h   | Claimed: 13:45
-- Touches: scripts/baseline_run.py, scripts/token_report.py, src/llm_ledger/report.py (new file only), tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, Makefile (`baseline`, `token-report` stub lines only), docs/changes/devin-T-10-baseline-report.md
-- Status: **PR open, needs crash test by cc**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/11
-- Handoff (devin):
-  - Works:
-    - `src.llm_ledger.report.summarize(ledger_path, app_log_path=None, baseline_log_path=None, run_id=None)` returns `{durable, naive, saved, claim}` for `/tokens` (T-17).
-    - `make token-report ARGS="--app-log … --baseline-log …"` prints the table.
-    - `make baseline RUN_ID=devin-emr-<n>` runs the naive full restart: `baseline:run1` is killed at `CRASH_AT`, then `baseline:run2` starts from zero.
-  - Verify:
-    - `make check` (97 passed).
-    - `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl`
-  - Deviation: the baseline child runs the Diagrid runner's own `call_llm_activity`/`execute_tool_activity` in a plain loop instead of `agent.kickoff`. Kickoff sends ReAct text with a different prompt, so it is neither mock-compatible nor a like-for-like token comparison.
-  - For cc:
-    - Run the baseline with the app stopped (or with its own RELATE_PATH/EMR_PATH) and a fresh run ID, with the proxy up and `LLM_BASE_URL` set.
-    - Append the app log across restarts (`tee -a`) so replayed/re-run can be counted from `>>> APP START` lives.
-  - Gotchas:
-    - `saved` is `null` until the ledger has both `durable*` and `baseline*` segments.
-    - Mock token counts are estimates (T-05); T-11 measures live.
-  - Left: crash test by cc; T-17 wires `/tokens` to `summarize()`.
-  - Resume note: Built a durable-vs-naive token/$ report and a crash-matched naive baseline. In a local mock run with `CRASH_AT=write_entry:E-004`, the naive restart paid for 21 LLM calls vs 10 + the interrupted turn for durable [cc to measure on Diagrid].
-
 ## Ready (claimable, dependencies met)
 
 ### T-01 (spec, claimed by cc, see In Progress)
@@ -246,7 +224,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Tag `l3-green`.
 - Handoff: _(empty)_
 
-### T-10 (spec, claimed by devin, see In Progress): Naive baseline run + token report
+### T-10 (spec, done, see Done): Naive baseline run + token report
 - Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h
 - Depends on: T-05, T-04 (`build_agent()`)
 - Touches: scripts/baseline_run.py, scripts/token_report.py, tests/test_token_report.py, Makefile (`baseline`, `token-report` stub lines only)
@@ -409,6 +387,28 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-10: Naive baseline run + token report
+- Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h   | Claimed: 13:45
+- Touches: scripts/baseline_run.py, scripts/token_report.py, src/llm_ledger/report.py (new file only), tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, Makefile (`baseline`, `token-report` stub lines only), docs/changes/devin-T-10-baseline-report.md
+- Status: **Done (needs crash test by cc).** PR #11 merged (7d1d95f).
+- Handoff (devin):
+  - Works:
+    - `src.llm_ledger.report.summarize(ledger_path, app_log_path=None, baseline_log_path=None, run_id=None)` returns `{durable, naive, saved, claim}` for `/tokens` (T-17).
+    - `make token-report ARGS="--app-log … --baseline-log …"` prints the table.
+    - `make baseline RUN_ID=devin-emr-<n>` runs the naive full restart: `baseline:run1` is killed at `CRASH_AT`, then `baseline:run2` starts from zero.
+  - Verify:
+    - `make check` (97 passed).
+    - `uv run python scripts/token_report.py --ledger tests/fixtures/ledger_sample.jsonl`
+  - Deviation: the baseline child runs the Diagrid runner's own `call_llm_activity`/`execute_tool_activity` in a plain loop instead of `agent.kickoff`. Kickoff sends ReAct text with a different prompt, so it is neither mock-compatible nor a like-for-like token comparison.
+  - For cc:
+    - Run the baseline with the app stopped (or with its own RELATE_PATH/EMR_PATH) and a fresh run ID, with the proxy up and `LLM_BASE_URL` set.
+    - Append the app log across restarts (`tee -a`) so replayed/re-run can be counted from `>>> APP START` lives.
+  - Gotchas:
+    - `saved` is `null` until the ledger has both `durable*` and `baseline*` segments.
+    - Mock token counts are estimates (T-05); T-11 measures live.
+  - Left: crash test by cc; T-17 wires `/tokens` to `summarize()`.
+  - Resume note: Built a durable-vs-naive token/$ report and a crash-matched naive baseline. In a local mock run with `CRASH_AT=write_entry:E-004`, the naive restart paid for 21 LLM calls vs 10 + the interrupted turn for durable [cc to measure on Diagrid].
 
 ### T-05: LLM proxy (mock + live passthrough) + call ledger
 - Layer: L2   | Owner: devin   | Branch: devin/T-05-llm-proxy   | Est: 1.5h   | Claimed: 13:30
