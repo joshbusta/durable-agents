@@ -5,8 +5,9 @@ It picks the next tool call(s) only from the tool results already in `messages` 
     load_queue -> fetch_emr_state -> reconcile_entry per entry -> write_entry per entry -> summary
 `write_entry` is called for EVERY entry, including DONE_ON_PAPER / CONTRADICTED ones. A tool result
 starting with "Error:" (the runner's format for a tool exception) is retried, at most MAX_ATTEMPTS
-times per call. Tool-call IDs are derived from the history, so a re-run of the same turn after a
-crash returns the same calls.
+times per call. An entry whose reconcile_entry never succeeds gets no write_entry and is reported as
+ERROR. Tool-call IDs are derived from the history, so a re-run of the same turn after a crash returns
+the same calls.
 """
 
 from __future__ import annotations
@@ -83,6 +84,8 @@ def next_turn(messages: list[dict[str, Any]], calls_per_turn: int = 1) -> dict[s
         plan += [("write_entry", e) for e in entry_ids]
 
     todo = [s for s in plan if s not in done and attempts[s] < MAX_ATTEMPTS]
+    # write_entry only after its reconcile_entry succeeded (in an earlier turn): never write without a decision
+    todo = [s for s in todo if s[0] != "write_entry" or ("reconcile_entry", s[1]) in done]
     if todo:
         if todo[0] == ("load_queue", None):
             todo = todo[:1]  # the rest of the plan depends on its result

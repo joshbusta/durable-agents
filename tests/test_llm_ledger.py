@@ -195,6 +195,24 @@ def test_tool_errors_are_retried_then_reported(llm, deps):
     assert "E-001: ERROR" in final
 
 
+def test_no_write_without_a_successful_reconcile(llm, deps, ledger_path):
+    executed = []
+    final = _run(llm, _start(), _impls(deps), executed, fail=lambda name: name == "reconcile_entry")
+    assert [name for name, _ in executed].count("write_entry") == 0
+    assert all(f"{e}: ERROR" in final for e in EXPECTED_OUTCOMES)
+    assert len(Ledger(ledger_path).read()) < 25  # fits the runner's default AGENT_MAX_ITER
+
+
+def test_partial_ledger_line_does_not_block_later_calls(ledger_path):
+    ledger = Ledger(ledger_path)
+    ledger.append(mode="mock", model="m", prompt_tokens=1, completion_tokens=1)
+    with ledger_path.open("a") as f:
+        f.write('{"seq": 2, "ts": "2026-')  # torn write
+    line = ledger.append(mode="mock", model="m", prompt_tokens=2, completion_tokens=2)
+    assert line["seq"] == 2
+    assert [x["prompt_tokens"] for x in ledger.read()] == [1, 2]
+
+
 def test_proxy_survives_restart_with_seq_and_segment(ledger_path):
     with TestClient(create_app(mode="mock", ledger_path=ledger_path)) as c:
         c.post("/ledger/mark", json={"label": "durable:pre-crash"})
