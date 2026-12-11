@@ -1,15 +1,18 @@
-"""Naive full-restart baseline (T-10): the same agent, tools and LLM requests, no Dapr.
+"""Naive full-restart baseline (T-10b): the same agent, tools and LLM requests, no durability.
 
-    uv run python scripts/baseline_run.py --run-id devin-emr-<n> [--kill-after 2] | tee -a logs/baseline.log
+    uv run python scripts/baseline_run.py --run-id cc-emr-<n> [--kill-after 2] | tee -a logs/baseline.log
 
-Needs the LLM proxy (`make llm-proxy`) and LLM_BASE_URL. Steps:
-  1. POST /ledger/mark baseline:run1, run a child that kills itself at CRASH_AT (kill_after seconds
-     into the slow point, as POST /crash/run does).
-  2. POST /ledger/mark baseline:run2, run a fresh child from zero with no checkpoint: every LLM call is paid again.
+Use the SAME run ID as the durable run: the prompts then hash the same, and `token_report --run-id`
+compares both sides. Needs the LLM proxy (`make llm-proxy`) and LLM_BASE_URL (the proxy root). Steps:
+  1. Fresh, seeded data files of its own (`--data-dir`, default data/naive/), so it never touches the
+     worker's .rl / EMR files and its first write_entry calls see the same state as the durable run's.
+  2. run1: a child that kills itself at CRASH_AT (kill_after seconds into the slow point).
+  3. run2: a fresh child from zero with no checkpoint: every LLM call is paid again.
+Each child is its own boot: `configure_llm_routing(segment="naive")` (T-05b) points it at
+`<root>/c/naive/<agent_id>/<pid>/<boot_id>/v1`, so the proxy writes its ledger lines with segment "naive".
 The child drives the Diagrid runner's own activities (call_llm_activity / execute_tool_activity) in a
 plain loop, so its prompts and tool calls are byte-for-byte those of the durable run: plain
 `agent.kickoff` sends ReAct text with a different prompt and would not be a fair comparison.
-Run it with the app stopped, or with its own RELATE_PATH/EMR_PATH (one writer per .rl file).
 """
 
 from __future__ import annotations
@@ -22,7 +25,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import httpx
 from dotenv import load_dotenv
 
 from src.contracts import validate_run_id
@@ -37,10 +39,25 @@ def proxy_root() -> str:
     return base.removesuffix("/v1")
 
 
-def mark(label: str) -> None:
-    r = httpx.post(f"{proxy_root()}/ledger/mark", json={"label": label}, timeout=10)
-    r.raise_for_status()
-    print(f">>> BASELINE ledger segment {label}", flush=True)
+def prepare_data(data_dir: Path) -> None:
+    """Fresh seeded Relate + EMR files under data_dir, exported to the children via RELATE_PATH/EMR_PATH."""
+    from src.graph.conn import connect
+    from src.graph.seed import seed
+
+    agent = os.environ.get("AGENT_ID") or "local"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    relate_path, emr_path = data_dir / f"memory.{agent}.rl", data_dir / f"emr.{agent}.json"
+    worker_files = {Path(os.environ[k]).resolve() for k in ("RELATE_PATH", "EMR_PATH") if os.environ.get(k)}
+    if {relate_path.resolve(), emr_path.resolve()} & worker_files:
+        raise SystemExit(
+            f"--data-dir {data_dir} holds the worker's RELATE_PATH/EMR_PATH; pick another (default data/naive)"
+        )
+    for p in (relate_path, emr_path):
+        p.unlink(missing_ok=True)
+    with connect(str(relate_path)) as conn:
+        seed(conn)
+    os.environ["RELATE_PATH"], os.environ["EMR_PATH"] = str(relate_path), str(emr_path)
+    print(f">>> BASELINE data {relate_path} {emr_path}", flush=True)
 
 
 def run_loop(agent, run_id: str, max_iterations: int = DEFAULT_MAX_ITER) -> str:
@@ -120,8 +137,9 @@ def _spawn(run_id: str, kill_after: int) -> int:
 def main(argv: list[str] | None = None) -> int:
     load_dotenv(Path.cwd() / ".env", override=False)
     ap = argparse.ArgumentParser(description="Naive full-restart baseline run")
-    ap.add_argument("--run-id", required=True, help="e.g. devin-emr-<n>; use a fresh ID, not the durable run's")
+    ap.add_argument("--run-id", required=True, help="the durable run's ID, e.g. cc-emr-<n>")
     ap.add_argument("--kill-after", type=int, default=2, help="seconds into the CRASH_AT slow point to crash run1")
+    ap.add_argument("--data-dir", default="data/naive", help="the baseline's own Relate/EMR files (recreated)")
     ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     run_id = validate_run_id(args.run_id)
@@ -129,13 +147,12 @@ def main(argv: list[str] | None = None) -> int:
         return child(run_id, args.kill_after)
 
     proxy_root()
-    mark("baseline:run1")
+    prepare_data(Path(args.data_dir))
     code1 = _spawn(run_id, args.kill_after)
     if code1 == 0:
         print(">>> BASELINE warning: run1 finished without crashing (is CRASH_AT set?)", flush=True)
     else:
         print(f">>> BASELINE run1 crashed (exit {code1}); restarting from zero", flush=True)
-    mark("baseline:run2")
     code2 = _spawn(run_id, 0)
     print(f">>> BASELINE run2 exit {code2}", flush=True)
     return code2

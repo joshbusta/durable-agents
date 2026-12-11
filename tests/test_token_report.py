@@ -1,7 +1,8 @@
-"""T-10: token report (summarize + CLI) and the naive baseline loop, offline."""
+"""T-10b: token report on LedgerRecord lines (summarize + CLI) and the naive baseline, offline."""
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,9 +11,10 @@ from types import SimpleNamespace
 import pytest
 
 from src import emr_mock
-from src.graph.conn import connect
+from src.contracts import LedgerRecord
+from src.graph.conn import connect, rows
 from src.graph.seed import seed
-from src.llm_ledger.report import CLAIM, summarize, tool_counts
+from src.token_report import CLAIM, headline, side, summarize
 from src.tools.deps import build_deps, set_deps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,78 +34,101 @@ def _load_script(name):
     return mod
 
 
-def _marker(tool, phase, entry, run=RUN):
-    return f">>> TOOL {tool} {phase} run={run}" + (f" entry={entry}" if entry else "") + " -> x"
-
-
-def _log(lives):
-    """Each life: (start marker, steps completed, interrupted step or None)."""
-    out = []
-    for start, done, interrupted in lives:
-        out.append(start)
-        for tool, entry in done:
-            out += [_marker(tool, "START", entry), _marker(tool, "COMPLETE", entry)]
-        if interrupted:
-            out.append(_marker(*interrupted[:1], "START", interrupted[1]))
-    return "\n".join(out)
-
-
 @pytest.fixture(autouse=True)
-def prices(monkeypatch):
+def prices(monkeypatch, tmp_path):
     monkeypatch.setenv("PRICE_IN_PER_MTOK", "0.15")
     monkeypatch.setenv("PRICE_OUT_PER_MTOK", "0.60")
+    monkeypatch.chdir(tmp_path)  # the scripts' main() loads ./.env; never leak the developer's into os.environ
+
+
+# Sample (synthetic, LedgerRecord lines) for SAMPLE_RUN: durable boot-a makes calls 1-10 and dies inside
+# call 10; boot-b re-runs call 10 and makes the final call 11. Naive boot-c makes calls 1-10 and dies;
+# boot-d restarts from zero (1-11). Plus one line for another run and one with no run_id.
+SAMPLE_RUN = "cc-emr-7"
 
 
 def test_summarize_sample_ledger():
-    s = summarize(SAMPLE)
+    s = summarize(SAMPLE, SAMPLE_RUN)
     assert s["claim"] == CLAIM == "no completed step is re-billed; only the interrupted step re-runs"
-    assert (s["durable"]["calls"], s["naive"]["calls"], s["saved"]["calls"]) == (11, 21, 10)
-    assert s["durable"]["segments"]["durable:post-restart"]["calls"] == 1
-    assert s["naive"]["segments"]["baseline:run2"]["calls"] == 11
-    d = s["durable"]
-    assert d["usd"] == round((d["prompt_tokens"] * 0.15 + d["completion_tokens"] * 0.60) / 1e6, 6)
-    assert s["saved"]["prompt_tokens"] == s["naive"]["prompt_tokens"] - d["prompt_tokens"] > 0
-    assert d["replayed"] is None and d["rerun"] is None  # no app log given
-    assert set(d) >= {"calls", "prompt_tokens", "completion_tokens", "usd", "replayed", "rerun"}
+    d, n = s["durable"], s["naive"]
+    assert {k: d[k] for k in ("calls", "replayed", "rerun", "boots")} == {
+        "calls": 12,
+        "replayed": 9,
+        "rerun": 1,
+        "boots": 2,
+    }
+    assert {k: n[k] for k in ("calls", "replayed", "rerun", "boots")} == {
+        "calls": 21,
+        "replayed": 0,
+        "rerun": 10,
+        "boots": 2,
+    }
+    assert (d["prompt_tokens"], d["completion_tokens"], d["tokens"]) == (13120, 450, 13570)
+    assert (n["prompt_tokens"], n["completion_tokens"], n["tokens"]) == (21400, 720, 22120)
+    assert d["usd"] == round((13120 * 0.15 + 450 * 0.60) / 1e6, 6)
+    assert s["saved"] == {"calls": 9, "tokens": 8550, "usd": round(n["usd"] - d["usd"], 6), "pct": 38.7}
+    for t in (d, n):
+        assert set(t) >= {"calls", "prompt_tokens", "completion_tokens", "usd", "replayed", "rerun"}
 
 
-def test_tool_counts_durable_resume():
-    log = _log(
-        [
-            (">>> APP START pid=1", STEPS[:9], STEPS[9]),  # crash inside write_entry:E-004
-            (">>> APP START pid=2", [STEPS[9]], None),  # finished steps replayed, not logged again
-        ]
+def test_default_run_is_the_newest_durable_run():
+    assert summarize(SAMPLE)["run_id"] == SAMPLE_RUN
+    other = summarize(SAMPLE, "cc-emr-6")
+    assert (other["durable"]["calls"], other["naive"]["calls"], other["saved"]) == (1, 0, None)
+    assert summarize(SAMPLE, "devin-emr-404")["durable"]["calls"] == 0
+
+
+def _rec(boot, h, ts, segment="durable", run="devin-emr-5"):
+    return LedgerRecord(
+        ts=f"2026-12-11T15:00:{ts:02d}.000Z",
+        run_id=run,
+        agent_id="devin",
+        pid=1,
+        boot_id=boot,
+        segment=segment,
+        mode="mock",
+        model="mock",
+        prompt_hash=h * 64,
+        prompt_tokens=100,
+        completion_tokens=10,
+        usd=0.0,
     )
-    noise = _marker("load_queue", "START", None, run="devin-emr-99")
-    assert tool_counts(log + "\n" + noise, RUN) == {"executed": 11, "replayed": 9, "rerun": 1}
 
 
-def test_tool_counts_naive_restart_reruns_everything():
-    log = _log([(">>> BASELINE START pid=1", STEPS[:9], STEPS[9]), (">>> BASELINE START pid=2", STEPS, None)])
-    assert tool_counts(log) == {"executed": 20, "replayed": 0, "rerun": 10}
+def test_rerun_and_replayed_rules():
+    # One boot: nothing is a re-run or replayed, even if a hash repeats inside it (a retry).
+    assert {k: side([_rec("A", "a", 1), _rec("A", "a", 2)])[k] for k in ("rerun", "replayed")} == {
+        "rerun": 0,
+        "replayed": 0,
+    }
+    # Crash between LLM calls: the next boot only makes new calls.
+    t = side([_rec("A", "a", 1), _rec("A", "b", 2), _rec("B", "c", 3)])
+    assert (t["rerun"], t["replayed"], t["boots"]) == (0, 2, 2)
+    # Two restarts: a hash seen under A, then B, then C is billed 3 times (2 re-runs). Order is by ts.
+    t = side([_rec("C", "a", 5), _rec("A", "a", 1), _rec("B", "a", 3), _rec("A", "b", 2)])
+    assert (t["calls"], t["rerun"], t["replayed"], t["boots"]) == (4, 2, 1, 3)
 
 
-def test_tool_counts_single_life_has_no_replay():
-    assert tool_counts(_log([(">>> APP START pid=1", STEPS, None)])) == {"executed": 10, "replayed": 0, "rerun": 0}
-
-
-def test_summarize_with_logs_and_torn_line(tmp_path):
+def test_torn_and_foreign_lines_are_skipped(tmp_path):
     ledger = tmp_path / "ledger.jsonl"
-    ledger.write_text(SAMPLE.read_text() + '{"seq": 99, "ts": "20')
-    app_log, base_log = tmp_path / "app.log", tmp_path / "baseline.log"
-    app_log.write_text(_log([(">>> APP START pid=1", STEPS[:9], STEPS[9]), (">>> APP START pid=2", [STEPS[9]], None)]))
-    base_log.write_text(_log([(">>> BASELINE START pid=3", STEPS[:9], STEPS[9]), (">>> BASELINE START", STEPS, None)]))
-    s = summarize(ledger, app_log, base_log, RUN)
-    assert (s["durable"]["calls"], s["durable"]["replayed"], s["durable"]["rerun"]) == (11, 9, 1)
-    assert (s["naive"]["calls"], s["naive"]["replayed"], s["naive"]["rerun"]) == (21, 0, 10)
+    ledger.write_text('{"seq": 1, "segment": "durable:pre-crash"}\n\n' + SAMPLE.read_text() + '{"ts": "2026-12')
+    assert summarize(ledger, SAMPLE_RUN) == summarize(SAMPLE, SAMPLE_RUN)
 
 
 def test_missing_ledger_is_all_zero(tmp_path):
     s = summarize(tmp_path / "nope.jsonl")
-    assert s["durable"]["calls"] == s["naive"]["calls"] == 0 and s["saved"] is None
+    assert s["run_id"] is None and s["durable"]["calls"] == s["naive"]["calls"] == 0 and s["saved"] is None
+    assert "Saved: n/a" in headline(s)
 
 
-def test_cli_prints_the_comparison_table():
+def test_headline():
+    assert headline(summarize(SAMPLE, SAMPLE_RUN)) == (
+        "Durable resume: 12 calls / 13,570 tokens / $0.0022. Naive restart: 21 calls / 22,120 tokens / $0.0036. "
+        "Saved: 8,550 tokens ($0.0014, 38.7%)."
+    )
+
+
+def test_cli_prints_the_comparison():
     out = subprocess.run(
         [sys.executable, "scripts/token_report.py", "--ledger", str(SAMPLE)],
         cwd=ROOT,
@@ -111,39 +136,57 @@ def test_cli_prints_the_comparison_table():
         text=True,
         check=True,
     ).stdout
-    for text in ("durable (resume)", "naive (full restart)", "baseline:run2", "saved by durability", CLAIM):
+    for text in (
+        "run cc-emr-7",
+        "durable (resume)",
+        "naive (full restart)",
+        "re-run",
+        "replayed",
+        headline(summarize(SAMPLE)),
+        CLAIM,
+    ):
         assert text in out
     assert "zero duplicated tokens" not in out
 
 
 def test_cli_json_matches_summarize(capsys):
-    _load_script("token_report").main(["--ledger", str(SAMPLE), "--json"])
-    assert json.loads(capsys.readouterr().out) == summarize(SAMPLE)
+    mod = _load_script("token_report")
+    mod.main(["--ledger", str(SAMPLE), "--run-id", SAMPLE_RUN, "--json"])
+    assert json.loads(capsys.readouterr().out) == mod.summarize(SAMPLE, SAMPLE_RUN) == summarize(SAMPLE, SAMPLE_RUN)
 
 
-def test_baseline_orchestration_marks_segments_and_restarts(monkeypatch):
+def test_baseline_orchestration_uses_fresh_data_and_restarts(tmp_path, monkeypatch):
     mod = _load_script("baseline_run")
     monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8111/v1")
+    monkeypatch.setenv("AGENT_ID", "devin")
+    for var in ("RELATE_PATH", "EMR_PATH"):
+        monkeypatch.setenv(var, "untouched")
+    data = tmp_path / "naive"
+    data.mkdir()
+    (data / "emr.devin.json").write_text("stale")
     calls = []
     monkeypatch.setattr(
-        mod.httpx,
-        "post",
-        lambda url, json, timeout: (
-            calls.append(("mark", url, json["label"])) or SimpleNamespace(raise_for_status=lambda: None)
-        ),
+        mod, "_spawn", lambda run_id, kill_after: calls.append((run_id, kill_after)) or (1 if kill_after else 0)
     )
-    monkeypatch.setattr(
-        mod,
-        "_spawn",
-        lambda run_id, kill_after: calls.append(("spawn", run_id, kill_after)) or (1 if kill_after else 0),
-    )
-    assert mod.main(["--run-id", RUN, "--kill-after", "3"]) == 0
-    assert calls == [
-        ("mark", "http://localhost:8111/ledger/mark", "baseline:run1"),
-        ("spawn", RUN, 3),
-        ("mark", "http://localhost:8111/ledger/mark", "baseline:run2"),
-        ("spawn", RUN, 0),
-    ]
+    assert mod.main(["--run-id", RUN, "--kill-after", "3", "--data-dir", str(data)]) == 0
+    assert calls == [(RUN, 3), (RUN, 0)]
+    assert os.environ["RELATE_PATH"] == str(data / "memory.devin.rl")
+    assert os.environ["EMR_PATH"] == str(data / "emr.devin.json")
+    assert not (data / "emr.devin.json").exists()  # recreated empty by the first write
+    with connect(os.environ["RELATE_PATH"]) as conn:
+        assert rows(conn, "MATCH (e:DowntimeEntry) RETURN count(e) AS n")[0]["n"] >= 4
+
+
+def test_baseline_child_routes_as_naive(monkeypatch):
+    import src.agent
+
+    mod = _load_script("baseline_run")
+    seen = {}
+    monkeypatch.setattr(src.agent, "configure_llm_routing", lambda **kw: seen.update(kw))
+    monkeypatch.setattr(src.agent, "build_agent", lambda: "agent")
+    monkeypatch.setattr(mod, "run_loop", lambda agent, run_id, max_iter: f"{agent}:{run_id}")
+    assert mod.child(RUN, 0) == 0
+    assert seen == {"segment": "naive"}
 
 
 def test_baseline_needs_the_proxy(monkeypatch):
@@ -197,3 +240,15 @@ def test_baseline_loop_sends_the_runners_requests(tmp_path, monkeypatch):
         json.loads(m["content"]) for m in requests[-1]["messages"] if m["role"] == "tool" and m["name"] == "write_entry"
     ]
     assert [w["outcome"] for w in writes] == ["WRITTEN", "SKIPPED_DONE", "FLAGGED_CONFLICT", "WRITTEN"]
+
+
+def test_baseline_refuses_the_workers_data_files(monkeypatch, tmp_path):
+    mod = _load_script("baseline_run")
+    monkeypatch.setenv("AGENT_ID", "cc")
+    worker_rl = tmp_path / "memory.cc.rl"
+    worker_rl.write_text("worker graph")
+    monkeypatch.setenv("RELATE_PATH", str(worker_rl))
+    monkeypatch.setenv("EMR_PATH", str(tmp_path / "emr.cc.json"))
+    with pytest.raises(SystemExit, match="worker"):
+        mod.prepare_data(tmp_path)
+    assert worker_rl.read_text() == "worker graph"

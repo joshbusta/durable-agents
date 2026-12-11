@@ -27,6 +27,7 @@ from src.contracts import EmrMode, validate_run_id
 from src.graph.conn import connect, rows
 from src.graph.queries import provenance
 from src.paper_entries import add_late_entry
+from src.token_report import default_ledger_path, summarize
 from src.tools._common import recent_tool_lines
 from src.tools.deps import get_deps
 
@@ -173,12 +174,21 @@ def get_provenance(run_id: str | None = None):
         return {"run_id": run_id, "rows": provenance(conn, run_id)}
 
 
-# --- not yet backed ------------------------------------------------------------------
+# --- tokens --------------------------------------------------------------------------
 
 
 @router.get("/tokens")
-def tokens():
-    return JSONResponse(status_code=501, content={"pending": "T-11"})
+def tokens(run_id: str | None = None):
+    """Durable vs naive LLM cost from the proxy ledger (read-only; the proxy is its only writer)."""
+    if run_id is not None:
+        try:
+            validate_run_id(run_id)
+        except ValueError as e:
+            return _error(422, str(e))
+    return summarize(default_ledger_path(), run_id)
+
+
+# --- not yet backed ------------------------------------------------------------------
 
 
 @router.post("/approve")
