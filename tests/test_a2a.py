@@ -185,3 +185,38 @@ def test_json_rpc_errors(make, body, code):
     client, _ = make({})
     r = client.post("/", content=body, headers={"content-type": "application/json"})
     assert r.json()["error"]["code"] == code
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("check the status of run cc-emr-3", ("status", "cc-emr-3")),
+        ("Report on run cc-emr-3 please", ("report", "cc-emr-3")),
+        ("please run emr-42", ("run", "emr-42")),
+        ("run cc-emr-3-extra", None),
+        ("run xcc-emr-3_", None),
+        ("status", None),
+    ],
+)
+def test_parse_command(text, expected):
+    assert a2a.parse_command(text) == expected
+
+
+def test_status_question_never_starts_a_run(make):
+    client, worker = make({("GET", "/runs/cc-emr-3"): (200, {"status": "COMPLETED", "steps": []})})
+    send(client, "check the status of run cc-emr-3")
+    assert [(m, p) for m, p, _, _ in worker.seen] == [("GET", "/runs/cc-emr-3")]
+
+
+def test_worker_read_timeout_is_read_when_the_app_is_built(tmp_path, monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request.extensions["timeout"]["read"])
+        return httpx.Response(202, json={})
+
+    monkeypatch.setenv("TRACEPARENT_REGISTRY", str(tmp_path / "tp.json"))
+    monkeypatch.setenv("A2A_WORKER_TIMEOUT", "7")  # as main() sets it from .env before create_app
+    client = TestClient(a2a.create_app(WORKER, transport=httpx.MockTransport(handler)))
+    send(client, f"run {RUN}")
+    assert seen == [7.0]

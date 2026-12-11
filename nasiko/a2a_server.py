@@ -45,15 +45,23 @@ CARD_PATH = Path(__file__).with_name("AgentCard.json")
 DEFAULT_WORKER = "http://localhost:8001"
 DEFAULT_REGISTRY = "data/traceparents.json"
 # /crash/run blocks up to the worker's CRASH_WAIT_SECONDS (120 s default) before answering 202.
-READ_TIMEOUT = float(os.environ.get("A2A_WORKER_TIMEOUT", "150"))
+DEFAULT_READ_TIMEOUT = "150"
 
-_COMMAND = re.compile(r"\b(?i:(run|status|report))\b\W+([a-z][a-z0-9]*-emr-\d+|emr-42)\b")
+_VERB = re.compile(r"\b(run|status|report)\b", re.IGNORECASE)
+_RUN_ID = re.compile(r"(?<![\w-])([a-z][a-z0-9]*-emr-\d+|emr-42)(?![\w-])")
 _TRACEPARENT = re.compile(r"^[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$")
 _registry_lock = threading.Lock()
 HELP = 'Send "run <id>", "status <id>" or "report <id>", e.g. "run cc-emr-3".'
 
 
 # --- traceparent registry ------------------------------------------------------------
+
+
+def parse_command(text: str) -> tuple[str, str] | None:
+    """The first command word and the whole run ID: "status of run cc-emr-3" is a status question, and
+    "cc-emr-3-extra" is no run ID at all (never truncated to cc-emr-3)."""
+    verb, run_id = _VERB.search(text), _RUN_ID.search(text)
+    return (verb.group(1).lower(), run_id.group(1)) if verb and run_id else None
 
 
 def registry_path() -> Path:
@@ -224,7 +232,11 @@ def agent_card(base_url: str) -> dict:
 
 def create_app(worker: str | None = None, transport: httpx.BaseTransport | None = None) -> FastAPI:
     worker = (worker or os.environ.get("WORKER_URL") or DEFAULT_WORKER).rstrip("/")
-    client = httpx.Client(base_url=worker, transport=transport, timeout=httpx.Timeout(10.0, read=READ_TIMEOUT))
+    client = httpx.Client(
+        base_url=worker,
+        transport=transport,
+        timeout=httpx.Timeout(10.0, read=float(os.environ.get("A2A_WORKER_TIMEOUT") or DEFAULT_READ_TIMEOUT)),
+    )
     app = FastAPI(title="emr-downtime-reconciler A2A adapter")
 
     @app.get("/.well-known/agent-card.json")
@@ -247,10 +259,10 @@ def create_app(worker: str | None = None, transport: httpx.BaseTransport | None 
         text = message_text(message or {})
         if not text.strip():
             return _rpc_error(rpc_id, -32602, "Invalid params: params.message needs a text part")
-        m = _COMMAND.search(text)
-        if not m:
+        parsed = parse_command(text)
+        if not parsed:
             return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "result": METHODS[method](message, HELP, "help")})
-        command, run_id = m.group(1).lower(), m.group(2)
+        command, run_id = parsed
         record_traceparent(run_id, request.headers.get("traceparent"), request.headers.get("tracestate"))
         reply = await asyncio.to_thread(answer, client, worker, command, run_id)
         print(f">>> A2A {command} {run_id}", flush=True)
