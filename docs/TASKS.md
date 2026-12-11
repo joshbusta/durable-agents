@@ -45,22 +45,32 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-12: Paper-duplicate scenario (injection + end-to-end offline test)
-- Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h   | Claimed: 12:54
-- Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
-- Status: PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/7
-- Handoff (devin):
-  - Works: `src/paper_entries.py: add_late_entry(entry_id, path=None) -> bool` (ValueError for IDs outside `LATE_ENTRIES`). `scripts/inject_paper_duplicate.py [ENTRY_ID]` (default E-004P) exits 2 if `localhost:$APP_PORT` answers. The offline test runs the real `reconcile_entry_impl` / `write_entry_impl` on MockEmr + RelateDowntimeLog + rules: E-004 STILL_NEEDED → inject → FLAGGED_DUPLICATE, no EMR write, and one OPEN DUPLICATE Flag citing E-004 + E-004P. A re-run returns the same result.
-  - Verify: `make check` (82 passed). `RELATE_PATH=data/memory.devin.rl make seed && RELATE_PATH=data/memory.devin.rl APP_PORT=8101 uv run python scripts/inject_paper_duplicate.py && RELATE_PATH=data/memory.devin.rl make verify-graph`.
-  - For T-07/T-17: switch `/paper-entries` to `add_late_entry` (returns `added`). Map its ValueError to 422.
-  - Gotchas: the CLI reads `RELATE_PATH`/`APP_PORT` from `./.env` when they are unset. `APP_PORT` otherwise defaults to 8000 (the demo port), so set it for agent runs or the refusal check looks at the wrong port. Late entries never appear in `list_queue`.
-  - Left: T-13 on Diagrid (cc).
-  - Resume note: Built a fault-injection path for the paper-duplicate scenario. It is proven by an offline end-to-end test in which check-then-write flags the duplicate (0 EMR writes, 0 graph duplicates on re-run), covered by 10 tests.
+### T-19: Conflict-free docs (changelog files per PR; ARCHITECTURE body edits go to main)
+- Layer: process   | Owner: cc   | Branch: cc/T-19-docs-no-conflicts   | Est: 0.25h   | Claimed: 13:25 (human asked for it)
+- Touches: AGENTS.md (rules 5, 6, new rule 10, DoD #4), docs/ARCHITECTURE.md (header sentence, §7 layout line, Changelog section → pointer), docs/changes/ (new)
+- Why: every PR appended to the one changelog list at the bottom of ARCHITECTURE.md, so parallel PRs from cc and devin always conflicted.
+- Handoff: _(in progress)_
 
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-phase2 (phase 1 was cc/T-07-wire-backends)   | Est: 1h   | Claimed: 12:46, phase 2 13:05
 - Touches (phase 2): src/tools/deps.py, src/stubs.py (delete), tests/test_tools.py, dev-emr.cc.yaml + dev-emr.demo.yaml (`RELATE_PATH`/`EMR_PATH` env lines only), docs/ARCHITECTURE.md. Not `src/app.py` / `src/worker_api.py` (T-17 is unclaimed; `/paper-entries` + `/provenance` wiring moves to T-17, since the endpoints don't exist yet).
-- Status: **phase 1 merged (PR #6). Phase 2 in progress.**
+- Status: **phase 1 merged (PR #6). Phase 2 done, PR open: https://github.com/joshbusta/durable-agents/pull/8.** After the merge, cc tags `l3-green`.
+- Handoff (cc, phase 2):
+  - Works: `build_deps()` defaults to `RelateDowntimeLog` at `$RELATE_PATH` (fallback `data/memory.<AGENT_ID>.rl`). `src/stubs.py` is deleted. Tool tests run on a seeded temp `.rl`, and late entries go in via `repo.upsert_entry`. The dev yamls set `RELATE_PATH`/`EMR_PATH` (demo: `data/memory.rl`, `data/emr.json`).
+  - Crash test `cc-emr-4`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
+    - Across both processes, every tool START appears once except `write_entry E-004` (2: the interrupted step).
+    - EMR has exactly 2 agent records (E-001, E-004).
+    - `make verify-graph`: `OK: 0 duplicates`.
+    - Provenance: 4 EmrWrites (DONE/SKIPPED/FLAGGED/DONE), plus an OPEN CONTRADICTION Flag citing E-003.
+    - Attach returned 200.
+  - Verify: `make check` (75 passed). `rm -f data/emr.cc.json data/memory.cc.rl && RELATE_PATH=data/memory.cc.rl make seed && CRASH_AT=write_entry:E-004 make run`, then `/crash/run {"id":"cc-emr-<n>","kill_after_seconds":5}`, restart, re-issue. Stop the app, then `RELATE_PATH=data/memory.cc.rl make verify-graph`.
+  - Left: `/paper-entries` and `/provenance` wiring moved to T-17 (the endpoints don't exist yet). Tag `l3-green` after #8 merges.
+  - Gotchas:
+    - **Seed before every fresh run.** `list_queue` reads the graph, so an unseeded `.rl` gives an empty queue.
+    - Reset both files together (`data/emr.cc.json` + `data/memory.cc.rl`).
+    - Stop the app before `make seed` / `make verify-graph` (one opener per `.rl`).
+    - Only `load_queue` and `fetch_emr_state` write `Step` nodes (2 per run). The per-entry tools record Decision/EmrWrite/Flag instead.
+  - Resume note: (cc) Crash test on the Relate-backed agent: killed mid-write, resumed with the same workflow ID, 1 of 10 tool executions re-ran, 0 duplicate graph nodes/edges, 0 duplicate EMR writes.
 - Handoff (cc, phase 1):
   - Works: tools run on the real `MockEmr` (JSON, survives crashes), `src.rules` and `src.fixtures`, all wired in `src/tools/deps.py::build_deps()`. The log is still `InMemoryDowntimeLog` over the fixtures.
   - Crash test `cc-emr-3`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
@@ -83,7 +93,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-17: Worker HTTP API (every demo action is an endpoint)
 - Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h
 - Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
-- Touches: src/worker_api.py (new `APIRouter`), src/app.py (one `include_router` line, plus `/health`), src/stubs.py (add-late-entry and provenance helpers), tests/test_worker_api.py, test.http
+- Touches: src/worker_api.py (new `APIRouter`), src/app.py (one `include_router` line, plus `/health`), tests/test_worker_api.py, test.http. (`src/stubs.py` is gone since T-07 phase 2: build `/paper-entries` on `paper_entries.add_late_entry` and `/provenance` on `src.graph.queries.provenance` directly.)
 - Contents: implements every worker endpoint in ARCHITECTURE §5b.
   - `GET /health` → `{agent_id, pid}`.
   - `GET /runs/{id}`: workflow status from `DaprWorkflowClient`, per-step status, and the last 20 `>>> TOOL` lines (kept in a ring buffer in the worker).
@@ -271,7 +281,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Acceptance: the `make token-report` output is pasted into the handoff. Tag `l4-green`.
 - Handoff: _(empty)_
 
-### T-12 (spec, claimed by devin, see In Progress): Paper-duplicate scenario (injection + end-to-end offline test)
+### T-12 (spec, done, see Done): Paper-duplicate scenario (injection + end-to-end offline test)
 - Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h
 - Depends on: T-06 (and T-03)
 - Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
@@ -404,6 +414,18 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-12: Paper-duplicate scenario (injection + end-to-end offline test)
+- Layer: L5   | Owner: devin   | Branch: devin/T-12-paper-duplicate   | Est: 1h   | Claimed: 12:54
+- Touches: src/paper_entries.py, scripts/inject_paper_duplicate.py, tests/test_paper_duplicate.py
+- Status: **Done.** PR #7 merged (744d787).
+- Handoff (devin):
+  - Works: `src/paper_entries.py: add_late_entry(entry_id, path=None) -> bool` (ValueError for IDs outside `LATE_ENTRIES`). `scripts/inject_paper_duplicate.py [ENTRY_ID]` (default E-004P) exits 2 if `localhost:$APP_PORT` answers. The offline test runs the real `reconcile_entry_impl` / `write_entry_impl` on MockEmr + RelateDowntimeLog + rules: E-004 STILL_NEEDED → inject → FLAGGED_DUPLICATE, no EMR write, and one OPEN DUPLICATE Flag citing E-004 + E-004P. A re-run returns the same result.
+  - Verify: `make check` (82 passed). `RELATE_PATH=data/memory.devin.rl make seed && RELATE_PATH=data/memory.devin.rl APP_PORT=8101 uv run python scripts/inject_paper_duplicate.py && RELATE_PATH=data/memory.devin.rl make verify-graph`.
+  - For T-07/T-17: switch `/paper-entries` to `add_late_entry` (returns `added`). Map its ValueError to 422.
+  - Gotchas: the CLI reads `RELATE_PATH`/`APP_PORT` from `./.env` when they are unset. `APP_PORT` otherwise defaults to 8000 (the demo port), so set it for agent runs or the refusal check looks at the wrong port. Late entries never appear in `list_queue`.
+  - Left: T-13 on Diagrid (cc).
+  - Resume note: Built a fault-injection path for the paper-duplicate scenario. It is proven by an offline end-to-end test in which check-then-write flags the duplicate (0 EMR writes, 0 graph duplicates on re-run), covered by 10 tests.
 
 ### T-06: Relate graph: connection, MERGE-only repo, seed, verify-graph, provenance
 - Layer: L3   | Owner: devin   | Branch: devin/T-06-relate-graph   | Est: 2h   | Claimed: 12:45

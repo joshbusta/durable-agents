@@ -1,0 +1,1 @@
+- 2026-12-11: T-07 phase 2: `build_deps()` uses `RelateDowntimeLog` at `$RELATE_PATH` (default `data/memory.<AGENT_ID>.rl`); `src/stubs.py` deleted. The dev yamls set `RELATE_PATH`/`EMR_PATH` explicitly (demo: `data/memory.rl`, `data/emr.json`). Seed the graph before a run (`make seed`): `list_queue` reads it (cc).
