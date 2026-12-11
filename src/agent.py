@@ -26,18 +26,22 @@ BACKSTORY = (
 )
 
 
-def configure_llm_routing() -> None:
+def configure_llm_routing(segment: str = "durable") -> None:
     """Route the runner's litellm calls through the LLM proxy when LLM_BASE_URL is set.
 
     The runner calls litellm.completion(model=...) without a base_url (ARCHITECTURE §3), so the
-    only lever is litellm's OPENAI_BASE_URL environment variable.
+    only lever is litellm's OPENAI_BASE_URL environment variable. It points at the proxy's
+    attributed path /c/<segment>/<agent_id>/<pid>/<boot_id>/v1 (LedgerRecord contract), so every
+    ledger line says which process made the call: "durable" for the worker, "naive" for the baseline.
     """
     base_url = os.environ.get("LLM_BASE_URL", "").strip()
     if base_url:
-        os.environ["OPENAI_BASE_URL"] = base_url
+        from src.llm_ledger.caller import caller_base_url
+
+        os.environ["OPENAI_BASE_URL"] = caller_base_url(base_url, segment)
         os.environ.setdefault("OPENAI_API_KEY", "mock-key")
-        print(f">>> LLM routed through proxy {base_url} (LLM_MODE={os.environ.get('LLM_MODE', '?')})",
-              flush=True)
+        print(f">>> LLM routed through proxy {os.environ['OPENAI_BASE_URL']} "
+              f"(LLM_MODE={os.environ.get('LLM_MODE', '?')})", flush=True)
     elif os.environ.get("LLM_MODE", "live") == "mock":
         raise SystemExit("LLM_MODE=mock needs the LLM proxy: run `make llm-proxy` (T-05) and set LLM_BASE_URL, "
                          "or set LLM_MODE=live.")

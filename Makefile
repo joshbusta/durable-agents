@@ -37,8 +37,9 @@ crash-test: ## Print the crash-test procedure
 verify-graph: ## Fail on duplicate nodes/edges in $$RELATE_PATH
 	@if [ -z "$$RELATE_PATH" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; uv run python scripts/verify_graph.py
 
-run: ## Run the domain app under Diagrid (DEV_FILE=dev-emr.cc.yaml; reads .env; CRASH_AT picks the crash point)
-	set -a; source .env; set +a; uv run diagrid dev run -f $(DEV_FILE) --approve
+run: ## Run the domain app under Diagrid (DEV_FILE=dev-emr.cc.yaml; .env fills unset vars; CRASH_AT picks the crash point)
+	@# Command-line env wins over .env (T-05b): snapshot it, source .env, then restore the snapshot.
+	snap="$$(export -p)"; set -a; source .env; set +a; eval "$$snap"; uv run diagrid dev run -f $(DEV_FILE) --approve
 
 llm-proxy: ## Run the mock/live LLM proxy + ledger
 	uv run python scripts/run_llm_proxy.py

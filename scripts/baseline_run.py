@@ -97,7 +97,7 @@ def child(run_id: str, kill_after: int) -> int:
     from src.crash import crash_target, note_self_kill
 
     print(f">>> BASELINE START pid={os.getpid()} run={run_id} crash_at={crash_target()}", flush=True)
-    configure_llm_routing()
+    configure_llm_routing(segment="naive")  # ledger lines: segment "naive" (T-05b)
     note_self_kill(kill_after)
     result = run_loop(build_agent(), run_id, int(os.environ.get("AGENT_MAX_ITER", str(DEFAULT_MAX_ITER))))
     print(f">>> BASELINE RUN {run_id} COMPLETED\n{result}", flush=True)
