@@ -112,7 +112,8 @@ function renderTokens(slot, claim) {
     ${row("durable resume", d.durable || {})}${row("naive restart", d.naive || {})}</table>`;
   html += d.saved
     ? `<div class="saved">Saved <b>${fmt(d.saved.tokens)} tokens</b> (${usd(d.saved.usd)}, ${d.saved.pct}%)</div>`
-    : `<div class="saved pending">Saved: n/a until both durable and naive runs are in the ledger</div>`;
+    : `<div class="saved pending">Saved: n/a (${d.baseline && !d.baseline.used
+        ? `no complete baseline for ${esc(d.run_id || "this run")}` : "needs both durable and naive runs"})</div>`;
   html += `<div class="claim">${esc(claim)}</div>`;
   $("tokens").innerHTML = html;
 }

@@ -199,6 +199,7 @@ def test_in_process_graph_access_queues_instead_of_failing(deps):
 def test_tokens_reads_the_ledger(client, monkeypatch):
     sample = Path(__file__).parent / "fixtures" / "ledger_sample.jsonl"
     monkeypatch.setenv("LLM_LEDGER_PATH", str(sample))
+    monkeypatch.setenv("BASELINE_DATA_DIR", str(sample.parent))  # fixtures/baseline_done marks the naive attempt
     body = client.get("/tokens", params={"run_id": "cc-emr-7"}).json()
     assert (body["durable"]["calls"], body["naive"]["calls"], body["durable"]["rerun"]) == (12, 21, 1)
     assert body["saved"]["tokens"] == 8550

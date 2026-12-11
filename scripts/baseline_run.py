@@ -13,6 +13,9 @@ Each child is its own boot: `configure_llm_routing(segment="naive")` (T-05b) poi
 One baseline per run ID (T-10c): it refuses if the ledger already has naive lines for the run. `--replace`
 starts a new `baseline_attempt` (the children's boot_id is `naive_boot_id(attempt, n)`, so every ledger
 line carries it); the old attempt stays in the append-only ledger and token_report ignores it.
+Only after run 2 exits 0 it writes `<data-dir>/baseline_done/<run_id>.<attempt>.json` (temp file + rename):
+{run_id, baseline_attempt, finished_at, ledger_records, final_answer_sha256}. token_report uses only an attempt
+with such a marker whose ledger_records matches the ledger, so a failed or partial run never counts.
 The child drives the Diagrid runner's own activities (call_llm_activity / execute_tool_activity) in a
 plain loop, so its prompts and tool calls are byte-for-byte those of the durable run: plain
 `agent.kickoff` sends ReAct text with a different prompt and would not be a fair comparison.
@@ -21,6 +24,8 @@ plain loop, so its prompts and tool calls are byte-for-byte those of the durable
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -56,6 +61,38 @@ def recorded_attempts(run_id: str) -> set[str | None]:
     return {
         r.baseline_attempt for r in read_records(default_ledger_path()) if r.segment == "naive" and r.run_id == run_id
     }
+
+
+def write_done_marker(data_dir: Path, run_id: str, attempt: str, final_answer: str) -> Path:
+    """Atomic: write a temp file, fsync, rename. A crash leaves either no marker or a whole one."""
+    from src.token_report import default_ledger_path, marker_path, read_records
+
+    count = sum(
+        1
+        for r in read_records(default_ledger_path())
+        if r.segment == "naive" and r.run_id == run_id and r.baseline_attempt == attempt
+    )
+    marker = marker_path(data_dir, run_id, attempt)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    body = {
+        "run_id": run_id,
+        "baseline_attempt": attempt,
+        "finished_at": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "ledger_records": count,
+        "final_answer_sha256": hashlib.sha256(final_answer.encode("utf-8")).hexdigest(),
+    }
+    tmp = marker.with_name(f".{marker.name}.{os.getpid()}.tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(body, f, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, marker)
+    return marker
+
+
+def answer_path(data_dir: Path, run_id: str, attempt: str) -> Path:
+    """Where run 2 leaves its final answer for the parent (not a marker: no .json suffix)."""
+    return Path(data_dir) / "baseline_done" / f".{run_id}.{attempt}.answer"
 
 
 def prepare_data(data_dir: Path) -> None:
@@ -128,7 +165,7 @@ def run_loop(agent, run_id: str, max_iterations: int = DEFAULT_MAX_ITER) -> str:
     raise RuntimeError(f"no final answer after {max_iterations} LLM calls")
 
 
-def child(run_id: str, kill_after: int, attempt: str | None = None, n: int = 1) -> int:
+def child(run_id: str, kill_after: int, attempt: str | None = None, n: int = 1, answer_file: str | None = None) -> int:
     from src.agent import build_agent, configure_llm_routing
     from src.crash import crash_target, note_self_kill
 
@@ -147,11 +184,14 @@ def child(run_id: str, kill_after: int, attempt: str | None = None, n: int = 1) 
         print(f">>> BASELINE routed through {os.environ['OPENAI_BASE_URL']}", flush=True)
     note_self_kill(kill_after)
     result = run_loop(build_agent(), run_id, int(os.environ.get("AGENT_MAX_ITER", str(DEFAULT_MAX_ITER))))
+    if answer_file:
+        Path(answer_file).parent.mkdir(parents=True, exist_ok=True)
+        Path(answer_file).write_text(result, encoding="utf-8")
     print(f">>> BASELINE RUN {run_id} COMPLETED\n{result}", flush=True)
     return 0
 
 
-def _spawn(run_id: str, kill_after: int, attempt: str, n: int) -> int:
+def _spawn(run_id: str, kill_after: int, attempt: str, n: int, answer_file: Path | None = None) -> int:
     cmd = [
         sys.executable,
         str(Path(__file__).resolve()),
@@ -164,7 +204,7 @@ def _spawn(run_id: str, kill_after: int, attempt: str, n: int) -> int:
         attempt,
         "--n",
         str(n),
-    ]
+    ] + (["--answer-file", str(answer_file)] if answer_file else [])
     return subprocess.run(cmd, check=False).returncode
 
 
@@ -173,7 +213,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Naive full-restart baseline run")
     ap.add_argument("--run-id", required=True, help="the durable run's ID, e.g. cc-emr-<n>")
     ap.add_argument("--kill-after", type=int, default=2, help="seconds into the CRASH_AT slow point to crash run1")
-    ap.add_argument("--data-dir", default="data/naive", help="the baseline's own Relate/EMR files (recreated)")
+    ap.add_argument(
+        "--data-dir",
+        default=None,
+        help="the baseline's own Relate/EMR files (recreated) + done-markers (default: $BASELINE_DATA_DIR or data/naive)",
+    )
     ap.add_argument(
         "--replace",
         action="store_true",
@@ -182,10 +226,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--attempt", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--n", type=int, default=1, help=argparse.SUPPRESS)
+    ap.add_argument("--answer-file", default=None, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     run_id = validate_run_id(args.run_id)
     if args.child:
-        return child(run_id, args.kill_after, args.attempt, args.n)
+        return child(run_id, args.kill_after, args.attempt, args.n, args.answer_file)
 
     proxy_root()
     previous = recorded_attempts(run_id)
@@ -198,15 +243,26 @@ def main(argv: list[str] | None = None) -> int:
         + (f" (replaces {len(previous)} recorded attempt(s); ledger kept)" if previous else ""),
         flush=True,
     )
-    prepare_data(Path(args.data_dir))
+    from src.token_report import default_baseline_dir
+
+    data_dir = Path(args.data_dir or default_baseline_dir())
+    prepare_data(data_dir)
     code1 = _spawn(run_id, args.kill_after, attempt, 1)
     if code1 == 0:
         print(">>> BASELINE warning: run1 finished without crashing (is CRASH_AT set?)", flush=True)
     else:
         print(f">>> BASELINE run1 crashed (exit {code1}); restarting from zero", flush=True)
-    code2 = _spawn(run_id, 0, attempt, 2)
+    answer = answer_path(data_dir, run_id, attempt)
+    answer.parent.mkdir(parents=True, exist_ok=True)
+    code2 = _spawn(run_id, 0, attempt, 2, answer)
     print(f">>> BASELINE run2 exit {code2}", flush=True)
-    return code2
+    if code2 != 0 or not answer.exists():
+        print(f">>> BASELINE attempt {attempt} INCOMPLETE: no done-marker, token_report ignores it", flush=True)
+        return code2 or 1
+    marker = write_done_marker(data_dir, run_id, attempt, answer.read_text(encoding="utf-8"))
+    answer.unlink(missing_ok=True)
+    print(f">>> BASELINE attempt {attempt} complete: {marker}", flush=True)
+    return 0
 
 
 if __name__ == "__main__":
