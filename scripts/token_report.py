@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dotenv import load_dotenv
 
-from src.token_report import default_ledger_path, headline, summarize
+from src.token_report import attempt_line, default_ledger_path, headline, summarize
 
 __all__ = ["main", "render", "summarize"]
 
@@ -35,6 +35,7 @@ def render(s: dict) -> str:
             HEADER,
             _row("durable (resume)", s["durable"]),
             _row("naive (full restart)", s["naive"]),
+            attempt_line(s),
             "",
             headline(s),
             f"Durable resume: {s['claim']}.",
