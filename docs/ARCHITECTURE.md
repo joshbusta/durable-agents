@@ -171,13 +171,14 @@ nasiko/a2a_server.py  nasiko/AgentCard.json   # A2A adapter (T-22) in front of Â
 scripts/seed_graph.py scripts/verify_graph.py scripts/run_llm_proxy.py
 scripts/baseline_run.py scripts/token_report.py scripts/inject_paper_duplicate.py   # summarize() lives in src/token_report.py
 scripts/dashboard.py scripts/supervisor.py
+scripts/demo_reset.py # make demo-reset (T-23): refuses while the demo worker answers /health; backs up data/{memory.rl,emr.json,llm_calls.jsonl} to data/bak-<stamp>-*, reseeds, EMR mode up, prints the emr-42 purge one-liner (purge BEFORE the reset); runbook in docs/DEMO.md
 tests/
 data/                 # *.rl, *.json, *.jsonl, gitignored
 ```
 
 ## 8. Runtime conventions
 
-See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo instance ID: `emr-42`, owned by the human. **Never use it in rehearsals**, because a finished instance can only be attached to. If it is burned, purge it with `DaprWorkflowClient.purge_workflow("emr-42")` before the demo. Demo graph: `data/memory.rl`. Catalyst app ID for the domain app: `emr-reconciler`.
+See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo instance ID: `emr-42`, owned by the human. **Never use it in rehearsals**, because a finished instance can only be attached to. If it is burned, purge it with `DaprWorkflowClient.purge_workflow("emr-42")` before the demo. Demo graph: `data/memory.rl`. Reset before the demo with `make demo-reset` (T-23), after purging `emr-42`; the script, timings and fallbacks are in `docs/DEMO.md`. Catalyst app ID for the domain app: `emr-reconciler`.
 
 ## Changelog
 

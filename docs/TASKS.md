@@ -64,18 +64,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Left (cc/human): update the Nasiko row once T-09 lands (now "in progress"); paste live T-11 numbers if you want them in the README (only `cc-emr-7` counts are quoted). README links docs/DEMO.md (#20) and nasiko/ (#19).
   - Resume note: Wrote the judge-facing README that states only measured, honest durability claims backed by a reproducible token-report command.
 
-### T-23: Demo runbook + reset (human, 14:12)
-- Layer: L5   | Owner: devin   | Branch: devin/T-23-demo-runbook   | Est: 1h   | Claimed: 14:36
-- Touches: scripts/demo_reset.py (new), Makefile (`demo-reset` line only), tests/test_demo_reset.py (new), docs/DEMO.md, docs/changes/devin-T-23-demo-runbook.md
-- Spec (human): `make demo-reset` backs up and recreates data/memory.rl + the demo EMR file, reseeds, EMR mode up, prints the exact emr-42 purge command (DaprWorkflowClient.purge_workflow); refuses if the worker answers /health. docs/DEMO.md: 3-act script, commands, dashboard clicks, timing, talking points, fallbacks, pre-demo checklist. **Needs live check by cc** (purge).
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/20. **Needs live check by cc** (purge command).
-- Handoff (devin, 14:50):
-  - Works: `make demo-reset` refuses while `localhost:8000/health` answers; else moves `data/{memory.rl,emr.json,llm_calls.jsonl}` to `data/bak-<stamp>-*`, recreates + seeds, EMR mode `up`, prints the emr-42 terminate/purge one-liner. `ARGS=--dry-run` changes nothing. `docs/DEMO.md`: terminals, checklist, 3 acts, fallbacks, curl.
-  - Verify: `make check` (204 passed), or `uv run pytest -q tests/test_demo_reset.py`.
-  - cc: (1) run the printed purge command with the demo worker's Dapr env (worker up, before Start) and fix the one-liner in `scripts/demo_reset.py` if Catalyst needs other env; (2) rehearse DEMO.md once on `cc-emr-<n>` with cc's ports; (3) T-09 adds the Nasiko section to DEMO.md.
-  - Gotchas: the reset also backs up the demo ledger (else a rehearsal's emr-42 lines skew the report and block `make baseline RUN_ID=emr-42`). Demo values are hard defaults; `.env` is not read. A2A adapter on 8030 in the demo.
-  - Resume note: Built a one-command demo reset (backup, reseed, EMR mode, durable-instance purge) with a lock-safety refusal, plus a 3-act runbook with timed fallbacks, covered by 5 offline tests.
-
 ### T-09: Nasiko integration (**required**, human decision 14:10)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1.5h   | Claimed: 13:41, re-scoped 14:10
 - Depends on: T-05b (merged). Needs Docker Desktop.
@@ -362,6 +350,18 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-23: Demo runbook + reset (human, 14:12)
+- Layer: L5   | Owner: devin   | Branch: devin/T-23-demo-runbook   | Est: 1h   | Claimed: 14:36
+- Touches: scripts/demo_reset.py (new), Makefile (`demo-reset` line only), tests/test_demo_reset.py (new), docs/DEMO.md, docs/changes/devin-T-23-demo-runbook.md
+- Spec (human): `make demo-reset` backs up and recreates data/memory.rl + the demo EMR file, reseeds, EMR mode up, prints the exact emr-42 purge command (DaprWorkflowClient.purge_workflow); refuses if the worker answers /health. docs/DEMO.md: 3-act script, commands, dashboard clicks, timing, talking points, fallbacks, pre-demo checklist. **Needs live check by cc** (purge).
+- Status: **Merged** (PR #20): https://github.com/joshbusta/durable-agents/pull/20. **Needs live check by cc** (purge command, one rehearsal of docs/DEMO.md).
+- Handoff (devin, 14:50):
+  - Works: `make demo-reset` refuses while `localhost:8000/health` answers; else moves `data/{memory.rl,emr.json,llm_calls.jsonl}` to `data/bak-<stamp>-*`, recreates + seeds, EMR mode `up`, prints the emr-42 terminate/purge one-liner. `ARGS=--dry-run` changes nothing. `docs/DEMO.md`: terminals, checklist, 3 acts, fallbacks, curl.
+  - Verify: `make check` (204 passed), or `uv run pytest -q tests/test_demo_reset.py`.
+  - cc: (1) run the printed purge command with the demo worker's Dapr env (worker up, before Start) and fix the one-liner in `scripts/demo_reset.py` if Catalyst needs other env; (2) rehearse DEMO.md once on `cc-emr-<n>` with cc's ports; (3) T-09 adds the Nasiko section to DEMO.md.
+  - Gotchas: the reset also backs up the demo ledger (else a rehearsal's emr-42 lines skew the report and block `make baseline RUN_ID=emr-42`). Demo values are hard defaults; `.env` is not read. A2A adapter on 8030 in the demo.
+  - Resume note: Built a one-command demo reset (backup, reseed, EMR mode, durable-instance purge) with a lock-safety refusal, plus a 3-act runbook with timed fallbacks, covered by 5 offline tests.
 
 ### T-22: A2A adapter for Nasiko (human, 14:12)
 - Layer: L4   | Owner: devin   | Branch: devin/T-22-a2a-adapter   | Est: 1h   | Claimed: 14:16
