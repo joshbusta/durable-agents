@@ -121,16 +121,21 @@ MERGE (e:DowntimeEntry {id: $entry_id})
 MERGE (w)-[:FROM_ENTRY]->(e)
 ```
 
-Provenance query (for each write: source, decision behind it, who approved it):
+Provenance query (for each write: source, decision behind it, who approved it, and the Flag behind a FLAGGED write with every paper entry it cites; T-20). One row per write; the four flag columns are null for unflagged writes. `src.graph.queries.provenance_line(row)` renders a row as `E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved`:
 ```cypher
 MATCH (w:EmrWrite)-[:FROM_ENTRY]->(e:DowntimeEntry)
+WHERE $run_id IS NULL OR w.id STARTS WITH $run_id + ':write:'
 OPTIONAL MATCH (d:Decision)-[:LED_TO]->(w)
 OPTIONAL MATCH (a:Approval)-[:APPROVES]->(w)
+OPTIONAL MATCH (f:Flag) WHERE f.id = w.flag_id
+OPTIONAL MATCH (f)-[:CITES]->(c:DowntimeEntry)
+WITH w, e, d, a, f, c ORDER BY c.id
 RETURN w.id AS write_key, w.status AS status, w.source AS written_by,
        e.id AS entry, e.source AS entry_source,
        d.outcome AS decision, d.rule AS rule,
-       coalesce(a.approver, 'not yet approved') AS approved_by
-ORDER BY entry
+       coalesce(a.approver, 'not yet approved') AS approved_by,
+       f.id AS flag_id, f.kind AS flag_kind, f.status AS flag_status, collect(c.id) AS cites
+ORDER BY entry, write_key
 ```
 
 ### 6b. Design principle: opaque IDs in activity payloads
