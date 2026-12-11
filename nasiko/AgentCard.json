@@ -1,0 +1,55 @@
+{
+  "protocolVersion": "0.3.0",
+  "name": "emr-downtime-reconciler",
+  "description": "Durable EMR downtime reconciliation agent (synthetic data only). Starts or re-attaches to a reconciliation run, reports its status, and reports durable-vs-naive token cost plus the provenance of every EMR write. Administrative reconciliation only: conflicts are flagged for a clinician, never auto-resolved.",
+  "url": "http://localhost:8000/",
+  "preferredTransport": "JSONRPC",
+  "supportedInterfaces": [
+    {"url": "http://localhost:8000/", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+  ],
+  "agentFramework": "crewai",
+  "provider": {
+    "organization": "durable-agents (Durable Agents Hack Day)",
+    "url": "https://github.com/joshbusta/durable-agents"
+  },
+  "version": "0.1.0",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": false
+  },
+  "securitySchemes": {},
+  "security": [],
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "run",
+      "name": "Run or resume a reconciliation",
+      "description": "Start reconciliation run <id>, or re-attach to it after a crash with the same ID (finished steps replay, only the interrupted step re-runs).",
+      "tags": ["durable", "reconciliation", "resume"],
+      "examples": ["run cc-emr-3"],
+      "inputModes": ["text/plain"],
+      "outputModes": ["text/plain"]
+    },
+    {
+      "id": "status",
+      "name": "Run status",
+      "description": "Workflow status and per-step status of run <id>.",
+      "tags": ["status"],
+      "examples": ["status cc-emr-3"],
+      "inputModes": ["text/plain"],
+      "outputModes": ["text/plain"]
+    },
+    {
+      "id": "report",
+      "name": "Token and provenance report",
+      "description": "Durable resume vs naive restart LLM cost from the call ledger, and one provenance line per EMR write (flags and the paper entries they cite).",
+      "tags": ["tokens", "provenance", "report"],
+      "examples": ["report cc-emr-3"],
+      "inputModes": ["text/plain"],
+      "outputModes": ["text/plain"]
+    }
+  ],
+  "supportsAuthenticatedExtendedCard": false
+}

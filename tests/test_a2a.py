@@ -1,0 +1,187 @@
+"""T-22: the A2A adapter (nasiko/a2a_server.py) with the worker mocked by httpx.MockTransport."""
+
+from __future__ import annotations
+
+import json
+import re
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from nasiko import a2a_server as a2a
+
+RUN = "devin-emr-61"
+WORKER = "http://worker"
+TP1 = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+TP2 = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+
+TOKENS = {
+    "run_id": RUN,
+    "durable": {"calls": 12, "prompt_tokens": 13120, "completion_tokens": 450, "tokens": 13570, "usd": 0.0022},
+    "naive": {"calls": 21, "prompt_tokens": 36218, "completion_tokens": 1023, "tokens": 37241, "usd": 0.0058},
+    "saved": {"calls": 9, "tokens": 23671, "usd": 0.0036, "pct": 63.6},
+    "claim": "no completed step is re-billed; only the interrupted step re-runs",
+    "baseline": {"used": {"id": "a1", "finished_at": "2026-12-11T22:04:54.214Z"}, "ignored": []},
+}
+ROW = {
+    "entry": "E-004",
+    "status": "FLAGGED",
+    "flag_id": f"{RUN}:flag:E-004",
+    "flag_kind": "DUPLICATE",
+    "flag_status": "OPEN",
+    "cites": ["E-004", "E-004P"],
+    "decision": "STILL_NEEDED",
+    "approved_by": "not yet approved",
+}
+
+
+class Worker:
+    """Records requests; `routes` maps (method, path) to a response or an exception to raise."""
+
+    def __init__(self, routes: dict):
+        self.routes, self.seen = routes, []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append((request.method, request.url.path, dict(request.url.params), request.content))
+        out = self.routes.get((request.method, request.url.path))
+        if isinstance(out, Exception):
+            raise out
+        if out is None:
+            return httpx.Response(404, json={"error": "no route"})
+        status, body = out
+        return httpx.Response(status, json=body)
+
+
+@pytest.fixture
+def make(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACEPARENT_REGISTRY", str(tmp_path / "tp.json"))
+    monkeypatch.delenv("A2A_PUBLIC_URL", raising=False)
+
+    def _make(routes: dict):
+        worker = Worker(routes)
+        return TestClient(a2a.create_app(WORKER, transport=httpx.MockTransport(worker))), worker
+
+    return _make
+
+
+def send(client, text, method="message/send", headers=None, rpc_id=1):
+    msg = {"kind": "message", "messageId": "m-1", "role": "user", "parts": [{"kind": "text", "text": text}]}
+    body = {"jsonrpc": "2.0", "id": rpc_id, "method": method, "params": {"message": msg}}
+    r = client.post("/", json=body, headers=headers or {})
+    assert r.status_code == 200
+    return r.json()
+
+
+def reply_text(resp) -> str:
+    task = resp["result"]
+    assert task["kind"] == "task" and task["status"]["state"] == "completed"
+    text = task["artifacts"][0]["parts"][0]["text"]
+    assert task["status"]["message"]["parts"][0]["text"] == text
+    return text
+
+
+def test_agent_card_is_served_with_a_semver_version(make, monkeypatch):
+    client, _ = make({})
+    card = client.get("/.well-known/agent-card.json").json()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", card["version"])
+    assert card["preferredTransport"] == "JSONRPC" and {s["id"] for s in card["skills"]} == {"run", "status", "report"}
+    assert card["url"] == "http://testserver/"
+    monkeypatch.setenv("A2A_PUBLIC_URL", "https://tunnel.example/")
+    card = client.get("/.well-known/agent.json").json()
+    assert card["url"] == card["supportedInterfaces"][0]["url"] == "https://tunnel.example/"
+
+
+def test_run_forwards_to_crash_run(make):
+    client, worker = make({("POST", "/crash/run"): (200, {"id": RUN, "result": "10 entries reconciled"})})
+    text = reply_text(send(client, f"please run {RUN}"))
+    assert text == f"{RUN} completed.\n10 entries reconciled"
+    assert [(m, p, json.loads(c)) for m, p, _, c in worker.seen] == [("POST", "/crash/run", {"id": RUN})]
+
+
+def test_worker_202_means_still_running(make):
+    client, _ = make({("POST", "/crash/run"): (202, {"id": RUN, "message": "still running"})})
+    assert "still running, ask again" in reply_text(send(client, f"run {RUN}"))
+
+
+def test_worker_read_timeout_means_still_running(make):
+    client, _ = make({("POST", "/crash/run"): httpx.ReadTimeout("slow")})
+    assert "still running, ask again" in reply_text(send(client, f"run {RUN}"))
+
+
+def test_worker_down_is_reported_not_raised(make):
+    client, _ = make({("POST", "/crash/run"): httpx.ConnectError("refused")})
+    text = reply_text(send(client, f"run {RUN}"))
+    assert text.startswith(f"worker is down ({WORKER})") and f'"run {RUN}"' in text
+
+
+def test_worker_error_is_passed_on(make):
+    client, _ = make({("POST", "/crash/run"): (400, {"id": "x", "message": "invalid run_id"})})
+    assert reply_text(send(client, "run nasiko-emr-3")) == "nasiko-emr-3 failed (worker 400): invalid run_id"
+
+
+def test_status_lists_steps(make):
+    body = {"id": RUN, "status": "RUNNING", "steps": [{"step": "load_queue", "status": "DONE"}], "tool_log": []}
+    client, _ = make({("GET", f"/runs/{RUN}"): (200, body)})
+    assert reply_text(send(client, f"status {RUN}")) == f"{RUN}: RUNNING\n  load_queue: DONE"
+
+
+def test_report_combines_tokens_and_provenance(make):
+    client, worker = make(
+        {("GET", "/tokens"): (200, TOKENS), ("GET", "/provenance"): (200, {"run_id": RUN, "rows": [ROW]})}
+    )
+    text = reply_text(send(client, f"Report {RUN}"))
+    assert "Durable resume: 12 calls / 13,570 tokens" in text and "Saved: 23,671 tokens" in text
+    assert "Naive baseline attempt a1" in text
+    assert "E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved" in text
+    assert [(m, p, q) for m, p, q, _ in worker.seen] == [
+        ("GET", "/tokens", {"run_id": RUN}),
+        ("GET", "/provenance", {"run_id": RUN}),
+    ]
+
+
+def test_traceparent_registry_is_overwritten_per_run(make, tmp_path):
+    client, _ = make({("POST", "/crash/run"): (202, {}), ("GET", "/runs/devin-emr-62"): (200, {"status": "X"})})
+    reg = tmp_path / "tp.json"
+    send(client, f"run {RUN}", headers={"traceparent": TP1, "tracestate": "nasiko=1"})
+    send(client, "status devin-emr-62", headers={"traceparent": TP1})
+    first = json.loads(reg.read_text())
+    assert first[RUN]["traceparent"] == TP1 and first[RUN]["tracestate"] == "nasiko=1"
+    send(client, f"run {RUN}", headers={"traceparent": TP2})  # re-attach after a restart: new trace
+    after = json.loads(reg.read_text())
+    assert after[RUN]["traceparent"] == TP2 and after[RUN]["tracestate"] is None
+    assert after["devin-emr-62"] == first["devin-emr-62"]
+    assert set(after[RUN]) == {"traceparent", "tracestate", "updated_at"}
+    send(client, f"run {RUN}", headers={"traceparent": "garbage"})
+    send(client, f"run {RUN}")
+    assert json.loads(reg.read_text()) == after  # missing/invalid traceparent never clobbers a good one
+    assert [p.name for p in tmp_path.iterdir()] == ["tp.json"]  # no temp file left behind
+
+
+def test_v1_send_message_shape(make):
+    client, _ = make({("POST", "/crash/run"): (202, {})})
+    msg = {"messageId": "m-2", "role": "ROLE_USER", "parts": [{"text": f"run {RUN}"}], "contextId": "ctx-9"}
+    r = client.post("/", json={"jsonrpc": "2.0", "id": "a", "method": "SendMessage", "params": {"message": msg}})
+    task = r.json()["result"]["task"]
+    assert task["status"]["state"] == "TASK_STATE_COMPLETED" and task["contextId"] == "ctx-9"
+    assert "still running, ask again" in task["artifacts"][0]["parts"][0]["text"]
+
+
+def test_no_run_id_gets_help_without_calling_the_worker(make):
+    client, worker = make({})
+    assert reply_text(send(client, "hello")) == a2a.HELP and worker.seen == []
+
+
+@pytest.mark.parametrize(
+    "body,code",
+    [
+        (b"{not json", -32700),
+        (json.dumps({"id": 1, "method": "message/send"}).encode(), -32600),
+        (json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tasks/cancel", "params": {}}).encode(), -32601),
+        (json.dumps({"jsonrpc": "2.0", "id": 1, "method": "message/send", "params": {}}).encode(), -32602),
+    ],
+)
+def test_json_rpc_errors(make, body, code):
+    client, _ = make({})
+    r = client.post("/", content=body, headers={"content-type": "application/json"})
+    assert r.json()["error"]["code"] == code
