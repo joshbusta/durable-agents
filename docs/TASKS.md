@@ -45,6 +45,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-22: A2A adapter for Nasiko (human, 14:12)
+- Layer: L4   | Owner: devin   | Branch: devin/T-22-a2a-adapter   | Est: 1h   | Claimed: 14:16
+- Touches (new files only): nasiko/a2a_server.py, nasiko/AgentCard.json, tests/test_a2a.py, docs/changes/devin-T-22-a2a-adapter.md. Not src/app.py, src/tracing.py, the Dockerfile or anything else on cc's T-09 branch.
+- Spec (human): A2A server (port 8000) serving `/.well-known/agent-card.json` and JSON-RPC `message/send`; "run <id>" → worker `POST /crash/run`, "status <id>" → `GET /runs/{id}`, "report <id>" → `GET /tokens` + `GET /provenance`; worker 202 → "still running, ask again". Inbound W3C `traceparent` written to `$TRACEPARENT_REGISTRY` keyed by run_id, overwritten on every request (cc's proxy reads it). Tests with httpx.MockTransport.
+- Handoff: _(empty)_
+
 ### T-09: Nasiko integration (**required**, human decision 14:10)
 - Layer: L4   | Owner: cc   | Branch: cc/T-09-nasiko   | Est: 1.5h   | Claimed: 13:41, re-scoped 14:10
 - Depends on: T-05b (merged). Needs Docker Desktop.
@@ -281,7 +287,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Handoff: _(empty)_
 
 ### T-18: Worker supervisor (optional) — **CUT (human, 13:55)**
-- Cut: the T-12 CLI script (`scripts/inject_paper_duplicate.py`) is the demo path for adding E-004P while the worker is down.
+- Cut: the T-12 CLI script (`scripts/inject_paper_duplicate.py`) is the demo path for adding E-004P while the worker is down. Re-confirmed CUT (human, 14:12): the dashboard's script hint is the official E-004P path; ARCHITECTURE §2/§5 updated.
 - Layer: L6   | Owner: cc   | Branch: cc/T-18-supervisor   | Est: 1h
 - Depends on: T-17 (and T-12 for `add_late_entry`)
 - Touches: scripts/supervisor.py, tests/test_supervisor.py, Makefile (new `supervisor` target only), .env.example (`SUPERVISOR_PORT`), AGENTS.md (one port-table row and the env var list: `SUPERVISOR_PORT` 8031 cc / 8131 devin / 8030 demo; via the PR, not direct to main)
