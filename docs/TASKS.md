@@ -58,9 +58,9 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Resume note: Built a fault-injection path for the paper-duplicate scenario. It is proven by an offline end-to-end test in which check-then-write flags the duplicate (0 EMR writes, 0 graph duplicates on re-run), covered by 10 tests.
 
 ### T-07: Wire Relate + mock EMR into the tools
-- Layer: L3   | Owner: cc   | Branch: cc/T-07-wire-backends   | Est: 1h   | Claimed: 12:46
-- Touches: src/tools/, src/stubs.py (shrinks now, deleted in phase 2), tests/test_tools_stub.py → tests/test_tools.py. Not `src/app.py` (left to T-17). T-17 also touches `src/stubs.py`, so whichever lands second rebases.
-- Status: **phase 1 done, PR open: https://github.com/joshbusta/durable-agents/pull/6.** Phase 2 starts once T-06 (PR #5) merges.
+- Layer: L3   | Owner: cc   | Branch: cc/T-07-phase2 (phase 1 was cc/T-07-wire-backends)   | Est: 1h   | Claimed: 12:46, phase 2 13:05
+- Touches (phase 2): src/tools/deps.py, src/stubs.py (delete), tests/test_tools.py, dev-emr.cc.yaml + dev-emr.demo.yaml (`RELATE_PATH`/`EMR_PATH` env lines only), docs/ARCHITECTURE.md. Not `src/app.py` / `src/worker_api.py` (T-17 is unclaimed; `/paper-entries` + `/provenance` wiring moves to T-17, since the endpoints don't exist yet).
+- Status: **phase 1 merged (PR #6). Phase 2 in progress.**
 - Handoff (cc, phase 1):
   - Works: tools run on the real `MockEmr` (JSON, survives crashes), `src.rules` and `src.fixtures`, all wired in `src/tools/deps.py::build_deps()`. The log is still `InMemoryDowntimeLog` over the fixtures.
   - Crash test `cc-emr-3`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
