@@ -129,28 +129,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Status: devin part done in PR #16 (https://github.com/joshbusta/durable-agents/pull/16): `GET /tokens?run_id=` returns `src.token_report.summarize($LLM_LEDGER_PATH, run_id)` (422 on a bad run_id, empty totals when there is no ledger). Steps 1-4 (live runs + numbers) are cc's; see T-10b's handoff for the commands.
 - Handoff: _(empty)_
 
-### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
-- Layer: L5   | Owner: devin   | Branch: devin/T-21-write-timing   | Est: 1h   | Claimed: 13:45
-- Depends on: T-07, T-12 (merged). **Needs crash test by cc.**
-- Touches: src/tools/write_entry.py, tests/test_write_timing.py (new), docs/changes/devin-T-21-write-timing.md
-- Contents (human's spec; ask under Questions if the scope is unclear):
-  - **Crash-timing guarantee:** exactly one EMR record per write_key, whatever point inside `write_entry` the process dies at (before the EMR write, between the EMR write and `record_write`, after `record_write`). Prove each window with a test that simulates the crash and re-runs the tool.
-  - **Post-hoc duplicate flag:** if a late paper duplicate (E-004P) appears after the write already landed, the re-run (`ALREADY_WRITTEN` path) still raises an OPEN DUPLICATE Flag citing both entries. Never undoes or auto-resolves the write.
-- Acceptance: `make check`. Then cc runs the crash test.
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/14. **Needs crash test by cc.**
-- Handoff (devin):
-  - Works: (a) with `kill_after_seconds`, `slow_point` now kills on the tool's own thread (`crash._die` → `os._exit(1)` after `armed` seconds; the `arm_self_kill` daemon thread is gone). So `CRASH_AT=write_entry:E-004` always dies before any EMR access, even if kill_after > `CRASH_DELAY_SECONDS`. (b) Both `ALREADY_WRITTEN` paths re-read the downtime log. A late paper duplicate raises an OPEN `Flag {kind: DUPLICATE}` (or CONTRADICTION if the dose differs) citing e.g. E-004 + E-004P; the outcome stays `ALREADY_WRITTEN` with `flag_id`/`cited_entry_ids`, and the write is never undone. A clinician's flag status survives re-runs.
-  - Verify: `make check` (155 passed); `uv run pytest -q tests/test_write_timing.py tests/test_crash.py`.
-  - cc crash test: (1) `CRASH_AT=write_entry:E-004`, `POST /crash/run` with `kill_after_seconds` greater than `CRASH_DELAY_SECONDS`: the log shows `>>> CRASH` and no `>>> TOOL write_entry … COMPLETE` for E-004, and `data/emr.cc.json` has no record for `cc-emr-<n>:write:E-004`. Restart with the same ID: exactly one record, `make verify-graph` OK. (2) Post-hoc: let E-004 write, kill during a later step, inject E-004P, and restart. If `write_entry:E-004` re-runs, it returns ALREADY_WRITTEN with a DUPLICATE flag. (It only re-runs if E-004's write was the interrupted step, so aim the kill right after it, e.g. `CRASH_AT=none` plus a manual kill.)
-  - Gotchas: `src/crash.py` and `tests/test_crash.py` were outside the listed Touches; the human allowed `src/crash.py` "if needed". Only paper entries trigger the post-hoc flag: `check_before_write(entry, [], others, key)` gets no EMR records, because the agent's own record is there.
-  - Left: after merge, devin updates ARCHITECTURE §5 (write_entry steps) and the §3 crash notes on main.
-  - Resume note: Made the EMR write-back exactly-once under any crash point, as measured by 10 offline crash-window tests (kill before/after the write, after the graph record, and self-kill timing), by moving the self-kill onto the tool thread and adding a post-hoc duplicate flag so late paper double-documentation is never hidden.
-
-> **L4 plan (human, 13:55): the proof layer.** Diagrid discards token usage, so the LLM proxy + ledger is the only token record. Contract: `LedgerRecord` in `src/contracts.py` (one JSONL line per LLM call that actually executes; re-run = same `prompt_hash` under two `boot_id`s).
-> - **cc:** T-05b ledger on `LedgerRecord` + live crash test (follow-up to T-05, merged in PR #10), then T-09 Nasiko integration attempt (30-min timebox).
-> - **devin:** T-20 provenance shows flags + cited paper entries; T-21 `write_entry` crash-timing guarantee + post-hoc duplicate flag; T-10b/T-11 token_report + baseline_run on `LedgerRecord`.
-> - **CUT:** T-18 supervisor (the T-12 CLI inject script is the demo path), T-08 (its Nasiko backend is folded into T-09).
-
 ### T-05b: Ledger on `LedgerRecord` + caller attribution + live crash test (follow-up to T-05)
 - Layer: L4   | Owner: cc   | Branch: cc/T-05b-ledger   | Est: 1h   | Claimed: 14:05
 - Depends on: T-05 (merged, PR #10), L4 contract (`LedgerRecord`, on main)
@@ -441,6 +419,28 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-21: write_entry crash-timing guarantee + post-hoc duplicate flag + tests
+- Layer: L5   | Owner: devin   | Branch: devin/T-21-write-timing   | Est: 1h   | Claimed: 13:45
+- Depends on: T-07, T-12 (merged). **Needs crash test by cc.**
+- Touches: src/tools/write_entry.py, tests/test_write_timing.py (new), docs/changes/devin-T-21-write-timing.md
+- Contents (human's spec; ask under Questions if the scope is unclear):
+  - **Crash-timing guarantee:** exactly one EMR record per write_key, whatever point inside `write_entry` the process dies at (before the EMR write, between the EMR write and `record_write`, after `record_write`). Prove each window with a test that simulates the crash and re-runs the tool.
+  - **Post-hoc duplicate flag:** if a late paper duplicate (E-004P) appears after the write already landed, the re-run (`ALREADY_WRITTEN` path) still raises an OPEN DUPLICATE Flag citing both entries. Never undoes or auto-resolves the write.
+- Acceptance: `make check`. Then cc runs the crash test.
+- Status: **merged** (PR #14, https://github.com/joshbusta/durable-agents/pull/14). ARCHITECTURE §5/§7 updated on main (`arch: T-21`). **Needs crash test by cc.**
+- Handoff (devin):
+  - Works: (a) with `kill_after_seconds`, `slow_point` now kills on the tool's own thread (`crash._die` → `os._exit(1)` after `armed` seconds; the `arm_self_kill` daemon thread is gone). So `CRASH_AT=write_entry:E-004` always dies before any EMR access, even if kill_after > `CRASH_DELAY_SECONDS`. (b) Both `ALREADY_WRITTEN` paths re-read the downtime log. A late paper duplicate raises an OPEN `Flag {kind: DUPLICATE}` (or CONTRADICTION if the dose differs) citing e.g. E-004 + E-004P; the outcome stays `ALREADY_WRITTEN` with `flag_id`/`cited_entry_ids`, and the write is never undone. A clinician's flag status survives re-runs.
+  - Verify: `make check` (155 passed); `uv run pytest -q tests/test_write_timing.py tests/test_crash.py`.
+  - cc crash test: (1) `CRASH_AT=write_entry:E-004`, `POST /crash/run` with `kill_after_seconds` greater than `CRASH_DELAY_SECONDS`: the log shows `>>> CRASH` and no `>>> TOOL write_entry … COMPLETE` for E-004, and `data/emr.cc.json` has no record for `cc-emr-<n>:write:E-004`. Restart with the same ID: exactly one record, `make verify-graph` OK. (2) Post-hoc: let E-004 write, kill during a later step, inject E-004P, and restart. If `write_entry:E-004` re-runs, it returns ALREADY_WRITTEN with a DUPLICATE flag. (It only re-runs if E-004's write was the interrupted step, so aim the kill right after it, e.g. `CRASH_AT=none` plus a manual kill.)
+  - Gotchas: `src/crash.py` and `tests/test_crash.py` were outside the listed Touches; the human allowed `src/crash.py` "if needed". Only paper entries trigger the post-hoc flag: `check_before_write(entry, [], others, key)` gets no EMR records, because the agent's own record is there.
+  - Left: after merge, devin updates ARCHITECTURE §5 (write_entry steps) and the §3 crash notes on main.
+  - Resume note: Made the EMR write-back exactly-once under any crash point, as measured by 10 offline crash-window tests (kill before/after the write, after the graph record, and self-kill timing), by moving the self-kill onto the tool thread and adding a post-hoc duplicate flag so late paper double-documentation is never hidden.
+
+> **L4 plan (human, 13:55): the proof layer.** Diagrid discards token usage, so the LLM proxy + ledger is the only token record. Contract: `LedgerRecord` in `src/contracts.py` (one JSONL line per LLM call that actually executes; re-run = same `prompt_hash` under two `boot_id`s).
+> - **cc:** T-05b ledger on `LedgerRecord` + live crash test (follow-up to T-05, merged in PR #10), then T-09 Nasiko integration attempt (30-min timebox).
+> - **devin:** T-20 provenance shows flags + cited paper entries; T-21 `write_entry` crash-timing guarantee + post-hoc duplicate flag; T-10b/T-11 token_report + baseline_run on `LedgerRecord`.
+> - **CUT:** T-18 supervisor (the T-12 CLI inject script is the demo path), T-08 (its Nasiko backend is folded into T-09).
 
 ### T-20: Provenance query shows flags + the cited paper entries
 - Layer: L5   | Owner: devin   | Branch: devin/T-20-provenance-flags   | Est: 0.75h   | Claimed: 13:35
