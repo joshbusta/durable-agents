@@ -47,6 +47,11 @@ def prepare_data(data_dir: Path) -> None:
     agent = os.environ.get("AGENT_ID") or "local"
     data_dir.mkdir(parents=True, exist_ok=True)
     relate_path, emr_path = data_dir / f"memory.{agent}.rl", data_dir / f"emr.{agent}.json"
+    worker_files = {Path(os.environ[k]).resolve() for k in ("RELATE_PATH", "EMR_PATH") if os.environ.get(k)}
+    if {relate_path.resolve(), emr_path.resolve()} & worker_files:
+        raise SystemExit(
+            f"--data-dir {data_dir} holds the worker's RELATE_PATH/EMR_PATH; pick another (default data/naive)"
+        )
     for p in (relate_path, emr_path):
         p.unlink(missing_ok=True)
     with connect(str(relate_path)) as conn:

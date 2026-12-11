@@ -240,3 +240,15 @@ def test_baseline_loop_sends_the_runners_requests(tmp_path, monkeypatch):
         json.loads(m["content"]) for m in requests[-1]["messages"] if m["role"] == "tool" and m["name"] == "write_entry"
     ]
     assert [w["outcome"] for w in writes] == ["WRITTEN", "SKIPPED_DONE", "FLAGGED_CONFLICT", "WRITTEN"]
+
+
+def test_baseline_refuses_the_workers_data_files(monkeypatch, tmp_path):
+    mod = _load_script("baseline_run")
+    monkeypatch.setenv("AGENT_ID", "cc")
+    worker_rl = tmp_path / "memory.cc.rl"
+    worker_rl.write_text("worker graph")
+    monkeypatch.setenv("RELATE_PATH", str(worker_rl))
+    monkeypatch.setenv("EMR_PATH", str(tmp_path / "emr.cc.json"))
+    with pytest.raises(SystemExit, match="worker"):
+        mod.prepare_data(tmp_path)
+    assert worker_rl.read_text() == "worker graph"
