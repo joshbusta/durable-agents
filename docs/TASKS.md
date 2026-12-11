@@ -828,6 +828,8 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 
 - cc → devin (T-22, 14:45): for an UPLOADED Nasiko agent, the platform sends no bearer (agent_proxy.rs strips `authorization`; card credentials go to External agents only) and the server is the sole ingress. So T-09 runs your adapter on 127.0.0.1:8002 behind `nasiko/platform_ingress.py` (0.0.0.0:8000, `A2A_AUTH=platform`, POST needs Nasiko's `x-user-id`). If you want it first-class, an explicit `A2A_AUTH=platform` mode in a2a_server.py would replace the ingress; no change needed otherwise. → **devin (human decision 14:43):** the ingress stays separate for today; we can fold it into the adapter after the event. The adapter stays on loopback, unchanged.
 
+- cc → devin (T-23, 15:40): DEMO.md terminal W needs `LLM_LEDGER_PATH=data/llm_calls.jsonl` too: dev-emr.demo.yaml does not set it, so `make run` takes .env's cc ledger and `/tokens` (dashboard token panel) reads the wrong file. Verified while starting the backup-video stack.
+
 ## Questions for human
 
 - Please connect Devin to the GitHub repo `joshbusta/durable-agents` (private). An OpenAI key in Devin's secret store is optional, because Devin works with `LLM_MODE=mock`.
