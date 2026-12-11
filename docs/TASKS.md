@@ -45,6 +45,24 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-17: Worker HTTP API (every demo action is an endpoint)
+- Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h   | Claimed: 13:40
+- Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
+- Touches: src/worker_api.py (new `APIRouter`), src/app.py (`include_router` + `app.state.workflow_client`), src/tools/_common.py (ring buffer of `>>> TOOL` lines), src/graph/conn.py (process-wide lock in `connect()`: a 2nd Relate connection in the same process fails at once with `storage locked`, so a dashboard poll could fail a tool), tests/test_worker_api.py, test.http, docs/changes/cc-T-17-worker-api.md. `/paper-entries` → `paper_entries.add_late_entry`; `/provenance` → `src.graph.queries.provenance`.
+- Contents: implements every worker endpoint in ARCHITECTURE §5b.
+  - `GET /health` → `{agent_id, pid}`.
+  - `GET /runs/{id}`: workflow status from `DaprWorkflowClient`, per-step status, and the last 20 `>>> TOOL` lines (kept in a ring buffer in the worker).
+  - `GET|POST /emr/mode`: reads/writes `<dir of EMR_PATH>/emr_mode.<AGENT_ID>`, the same file `MockEmr` reads (T-03). Rejects values outside `EmrMode`.
+  - `POST /paper-entries {entry_id}`: only IDs in `LATE_ENTRIES`. Adds to the stub log until T-07. Idempotent.
+  - `GET /provenance?run_id=`: rows shaped like the §6 provenance query, from the stub log until T-07.
+  - `GET /tokens` and `POST /approve`: return 501 with `{"pending": "T-11"}` / `{"pending": "T-14"}`.
+  - The endpoints add no LLM calls and leave the workflow untouched. They read and change state only through the same deps the tools use (`src/tools/deps.py`).
+- Acceptance:
+  - `make check`: `tests/test_worker_api.py` hits each endpoint with FastAPI TestClient, with the runner mocked. It covers 501 on `/tokens` and `/approve`, 422 on a bad mode or entry ID, and idempotent `/paper-entries`.
+  - `test.http` has one request per endpoint.
+  - The crash test still passes, and afterwards `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode` and `/provenance?run_id=cc-emr-<n>` return 200.
+- Handoff: _(empty)_
+
 ### T-10: Naive baseline run + token report
 - Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h   | Claimed: 13:45
 - Touches: scripts/baseline_run.py, scripts/token_report.py, src/llm_ledger/report.py (new file only), tests/test_token_report.py, tests/fixtures/ledger_sample.jsonl, Makefile (`baseline`, `token-report` stub lines only), docs/changes/devin-T-10-baseline-report.md
@@ -72,24 +90,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
   - Resume note: Built an OpenAI-compatible mock/live LLM proxy with a per-call JSONL token ledger. It is the only token record for the durable runner and is verified through the real litellm path, covered by 15 offline tests.
 
 ## Ready (claimable, dependencies met)
-
-### T-17: Worker HTTP API (every demo action is an endpoint)
-- Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h
-- Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
-- Touches: src/worker_api.py (new `APIRouter`), src/app.py (one `include_router` line, plus `/health`), tests/test_worker_api.py, test.http. (`src/stubs.py` is gone since T-07 phase 2: build `/paper-entries` on `paper_entries.add_late_entry` and `/provenance` on `src.graph.queries.provenance` directly.)
-- Contents: implements every worker endpoint in ARCHITECTURE §5b.
-  - `GET /health` → `{agent_id, pid}`.
-  - `GET /runs/{id}`: workflow status from `DaprWorkflowClient`, per-step status, and the last 20 `>>> TOOL` lines (kept in a ring buffer in the worker).
-  - `GET|POST /emr/mode`: reads/writes `<dir of EMR_PATH>/emr_mode.<AGENT_ID>`, the same file `MockEmr` reads (T-03). Rejects values outside `EmrMode`.
-  - `POST /paper-entries {entry_id}`: only IDs in `LATE_ENTRIES`. Adds to the stub log until T-07. Idempotent.
-  - `GET /provenance?run_id=`: rows shaped like the §6 provenance query, from the stub log until T-07.
-  - `GET /tokens` and `POST /approve`: return 501 with `{"pending": "T-11"}` / `{"pending": "T-14"}`.
-  - The endpoints add no LLM calls and leave the workflow untouched. They read and change state only through the same deps the tools use (`src/tools/deps.py`).
-- Acceptance:
-  - `make check`: `tests/test_worker_api.py` hits each endpoint with FastAPI TestClient, with the runner mocked. It covers 501 on `/tokens` and `/approve`, 422 on a bad mode or entry ID, and idempotent `/paper-entries`.
-  - `test.http` has one request per endpoint.
-  - The crash test still passes, and afterwards `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode` and `/provenance?run_id=cc-emr-<n>` return 200.
-- Handoff: _(empty)_
 
 ### T-01 (spec, claimed by cc, see In Progress)
 - Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h
