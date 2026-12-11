@@ -13,9 +13,10 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -55,6 +56,14 @@ def create_app(
     last: dict[str, dict[str, Any]] = {p: {"data": None, "as_of": None, "stale": False} for p in PANELS}
     approve_probe: dict[str, Any] = {"at": 0.0, "available": False}
     app = FastAPI(title="EMR downtime reconciliation dashboard")
+
+    @app.middleware("http")
+    async def same_origin_only(request: Request, call_next):
+        """Chaos buttons kill/start the worker: refuse POSTs a page from another origin sends (CSRF)."""
+        origin = request.headers.get("origin")
+        if request.method == "POST" and origin and urlsplit(origin).netloc != request.headers.get("host"):
+            return JSONResponse(status_code=403, content={"error": "cross-origin request refused"})
+        return await call_next(request)
 
     def call(method: str, base: str, path: str, timeout: float = READ_TIMEOUT, **kw) -> httpx.Response | None:
         try:
@@ -143,7 +152,16 @@ def create_app(
 
     @app.post("/api/run")
     def run() -> JSONResponse:
-        return relay(call("POST", worker, "/crash/run", timeout=RUN_TIMEOUT, json={"id": run_id}), "worker down")
+        try:
+            r = client.post(worker + "/crash/run", timeout=RUN_TIMEOUT, json={"id": run_id})
+        except httpx.ReadTimeout:
+            # The worker accepted the run and is still waiting on it (CRASH_WAIT_SECONDS): not "down".
+            return JSONResponse(
+                status_code=202, content={"id": run_id, "message": "still running; click again to attach"}
+            )
+        except httpx.HTTPError:
+            r = None
+        return relay(r, "worker down")
 
     @app.post("/api/kill")
     def kill() -> JSONResponse:

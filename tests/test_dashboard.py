@@ -258,3 +258,22 @@ def test_dashboard_is_http_only():
             )
             for n in names:
                 assert not n.startswith(banned), f"{f.name} imports {n}"
+
+
+def test_run_still_waiting_is_202_not_worker_down():
+    def slow_run(req):
+        if req.url.path == "/crash/run":
+            raise httpx.ReadTimeout("still waiting", request=req)
+        return World()(req)
+
+    c = TestClient(dash.create_app(WORKER, RUN, transport=httpx.MockTransport(slow_run)))
+    r = c.post("/api/run")
+    assert r.status_code == 202 and r.json()["id"] == RUN
+
+
+def test_cross_origin_posts_are_refused():
+    world = World()
+    c = client(world)
+    assert c.post("/api/kill", headers={"Origin": "http://evil.example"}).status_code == 403
+    assert ("POST", "worker/crash/kill") not in world.calls
+    assert c.post("/api/kill", headers={"Origin": "http://testserver"}).json() == {"killed": True}
