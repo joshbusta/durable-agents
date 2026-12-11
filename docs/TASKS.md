@@ -45,6 +45,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-06: Relate graph: connection, MERGE-only repo, seed, verify-graph, provenance
+- Layer: L3   | Owner: devin   | Branch: devin/T-06-relate-graph   | Est: 2h   | Claimed: 12:45
+- Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only)
+- Status: started. Full spec under Backlog.
+
 ## Ready (claimable, dependencies met)
 
 ### T-17: Worker HTTP API (every demo action is an endpoint)
@@ -177,7 +182,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Acceptance: `make check`. The tests drive the server with the `openai` client against a full mock sequence for the fixture queue and assert ledger lines and segments.
 - Handoff: _(empty)_
 
-### T-06: Relate graph: connection, MERGE-only repo, seed, verify-graph, provenance
+### T-06 (spec, claimed by devin, see In Progress): Relate graph: connection, MERGE-only repo, seed, verify-graph, provenance
 - Layer: L3   | Owner: devin   | Branch: devin/T-06-relate-graph   | Est: 2h
 - Depends on: T-03 (fixtures)
 - Touches: src/graph/, scripts/seed_graph.py, scripts/verify_graph.py, tests/test_graph.py, Makefile (`seed`, `verify-graph` stub lines only)
