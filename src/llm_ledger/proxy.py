@@ -12,6 +12,13 @@ Chaos knob for the L4 crash test: `LLM_SLOW_CALL=<n>` holds the n-th call of a r
 `LLM_SLOW_SECONDS` (default 15), once per proxy process. The hold starts AFTER the call is answered
 upstream and ledgered, so a call that the worker never sees because it was killed is still on the
 ledger: it was billed.
+
+Nasiko (T-09), both off by default: `LLM_UPSTREAM_BASE_URL` / `LLM_UPSTREAM_API_KEY` send live calls to
+another OpenAI-compatible base URL (Nasiko's LLM gateway) instead of api.openai.com. With
+`TRACEPARENT_REGISTRY` set, each live call carries the run's current `traceparent`/`tracestate` from
+the A2A adapter's registry (T-22; read by `src.llm_ledger.traceparent`). With no usable header yet, or after a 403 from the gateway, the call
+is held until the A2A server records a fresh one (`TRACEPARENT_WAIT_SECONDS`, default 300), so a run
+resumed before anyone re-attaches waits instead of burning the runner's 3 LLM retries.
 """
 
 from __future__ import annotations
@@ -28,7 +35,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
 from src.contracts import LEDGER_SEGMENTS, LedgerRecord, find_run_id, prompt_hash
-from src.llm_ledger import mock
+from src.llm_ledger import mock, traceparent
 from src.llm_ledger.caller import NAME_RE
 from src.llm_ledger.ledger import Ledger, usd
 
@@ -45,8 +52,8 @@ def create_app(
     mode = mode or os.environ.get("LLM_MODE", "mock")
     if mode not in ("mock", "live"):
         raise ValueError(f"LLM_MODE must be mock or live, not {mode!r}")
-    if mode == "live" and not os.environ.get("OPENAI_API_KEY") and http_client is None:
-        raise RuntimeError("LLM_MODE=live needs OPENAI_API_KEY")
+    if mode == "live" and not _upstream_key() and http_client is None:
+        raise RuntimeError("LLM_MODE=live needs OPENAI_API_KEY (or LLM_UPSTREAM_API_KEY)")
     ledger = Ledger(ledger_path)
     slow_call = int(os.environ.get("LLM_SLOW_CALL", "0") or 0)
     slow_seconds = float(os.environ.get("LLM_SLOW_SECONDS", "15"))
@@ -121,20 +128,42 @@ def create_app(
     def _live(caller: dict, body: dict) -> JSONResponse | dict:
         client = http_client or httpx.Client(timeout=120)
         try:
-            upstream = client.post(
-                OPENAI_URL, json=body, headers={"Authorization": f"Bearer {os.environ.get('OPENAI_API_KEY', '')}"}
-            )
+            upstream = _post_upstream(client, body)
         finally:
             if http_client is None:
                 client.close()
+        if isinstance(upstream, JSONResponse):
+            return upstream
         if upstream.status_code != 200:
-            return JSONResponse(upstream.json(), status_code=upstream.status_code)
+            return JSONResponse(_json_or_text(upstream), status_code=upstream.status_code)
         data = upstream.json()
         record = _record(caller, body, data.get("model", body.get("model", "?")), "live", data.get("usage") or {})
         print(f">>> LLM live run={record.run_id} boot={record.boot_id} hash={record.prompt_hash[:12]} "
               f"tokens={record.prompt_tokens}+{record.completion_tokens} usd={record.usd:.6f}", flush=True)
         _maybe_hold(record)
         return data
+
+    def _post_upstream(client: httpx.Client, body: dict) -> httpx.Response | JSONResponse:
+        registry = os.environ.get("TRACEPARENT_REGISTRY", "").strip()
+        headers = {"Authorization": f"Bearer {_upstream_key()}"}
+        if not registry:
+            return client.post(_upstream_url(), json=body, headers=headers)
+        run_id = find_run_id(body.get("messages") or [])
+        wait = float(os.environ.get("TRACEPARENT_WAIT_SECONDS", "300"))
+        refused = None
+        while True:
+            entry = traceparent.wait_for(registry, run_id, exclude=refused, timeout=wait) if run_id else None
+            if entry is None:
+                return JSONResponse({"error": {"message": f"no usable traceparent for run {run_id} after {wait:g}s: "
+                                                          "send the run ID to the agent again to attach"}},
+                                    status_code=503)
+            tp = entry["traceparent"]
+            upstream = client.post(_upstream_url(), json=body, headers={**headers, **traceparent.headers(entry)})
+            if upstream.status_code != 403:
+                return upstream
+            print(f">>> LLM gateway refused traceparent {tp[:20]}... for run={run_id} (403): holding the call "
+                  "until the run is re-attached", flush=True)
+            refused = tp
 
     @app.post("/c/{segment}/{agent_id}/{pid}/{boot_id}/v1/chat/completions")
     def chat_completions(segment: str, agent_id: str, pid: int, boot_id: str, body: Annotated[dict, Body()]):
@@ -153,3 +182,19 @@ def create_app(
         raise HTTPException(400, f"unattributed call refused: {CALLER_HINT}")
 
     return app
+
+
+def _upstream_url() -> str:
+    base = os.environ.get("LLM_UPSTREAM_BASE_URL", "").strip().rstrip("/")
+    return f"{base}/chat/completions" if base else OPENAI_URL
+
+
+def _upstream_key() -> str:
+    return os.environ.get("LLM_UPSTREAM_API_KEY", "").strip() or os.environ.get("OPENAI_API_KEY", "")
+
+
+def _json_or_text(response: httpx.Response) -> dict:
+    try:
+        return response.json()
+    except ValueError:
+        return {"error": {"message": response.text[:500]}}

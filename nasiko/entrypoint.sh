@@ -1,0 +1,57 @@
+#!/bin/sh
+# Container entrypoint for the durable EMR reconciler on Nasiko (T-09). Three processes:
+#   1. LLM proxy + ledger (127.0.0.1:$LLM_PROXY_PORT): every LLM call that actually executes gets one
+#      ledger line; live calls go to Nasiko's LLM gateway with the run's traceparent.
+#   2. The unchanged worker (python -m src.app on $APP_PORT), in a restart loop: /crash/kill and the
+#      self-kill end the process, the loop brings it back, and Dapr resumes the run from Catalyst.
+#   3. The A2A adapter (nasiko/a2a_server.py, T-22 by devin) on $PORT, in the foreground.
+# All state (Relate graph, mock EMR, ledger) lives on Nasiko's persistent mount, $WORKSPACE.
+set -eu
+
+: "${PORT:=8000}"
+: "${WORKSPACE:=/workspace}"
+: "${AGENT_ID:=nasiko}"
+: "${APP_PORT:=8001}"
+: "${LLM_PROXY_PORT:=8011}"
+: "${LLM_MODE:=mock}"
+: "${RELATE_PATH:=$WORKSPACE/memory.rl}"
+: "${EMR_PATH:=$WORKSPACE/emr.json}"
+: "${LLM_LEDGER_PATH:=$WORKSPACE/llm_calls.jsonl}"
+: "${CRASH_AT:=none}"
+: "${WORKER_RESTART_DELAY:=3}"
+export PORT WORKSPACE AGENT_ID APP_PORT LLM_PROXY_PORT LLM_MODE RELATE_PATH EMR_PATH LLM_LEDGER_PATH CRASH_AT
+
+# Nasiko injects OPENAI_BASE_URL / OPENAI_API_KEY for its LLM gateway. The proxy sends upstream there;
+# the worker is pointed at the proxy instead (configure_llm_routing overrides OPENAI_BASE_URL).
+if [ -n "${OPENAI_BASE_URL:-}" ]; then
+  export LLM_UPSTREAM_BASE_URL="${LLM_UPSTREAM_BASE_URL:-$OPENAI_BASE_URL}"
+  export TRACEPARENT_REGISTRY="${TRACEPARENT_REGISTRY:-/tmp/traceparents.json}"  # not persistent, on purpose
+fi
+export LLM_UPSTREAM_API_KEY="${LLM_UPSTREAM_API_KEY:-${OPENAI_API_KEY:-}}"
+export LLM_BASE_URL="http://127.0.0.1:$LLM_PROXY_PORT/v1"
+
+for v in DAPR_GRPC_ENDPOINT DAPR_HTTP_ENDPOINT DAPR_API_TOKEN; do
+  eval "val=\${$v:-}"
+  [ -n "$val" ] || echo ">>> WARNING: $v is not set; the worker cannot reach Diagrid Catalyst" >&2
+done
+
+mkdir -p "$WORKSPACE"
+echo ">>> nasiko entrypoint: agent_id=$AGENT_ID llm_mode=$LLM_MODE workspace=$WORKSPACE" \
+     "gateway=$([ -n "${LLM_UPSTREAM_BASE_URL:-}" ] && echo yes || echo no) boot=$(date -u +%FT%TZ)"
+echo ">>> workspace before start: $(ls -A "$WORKSPACE" | tr '\n' ' ')"
+# Seed only an empty workspace: a restart must never wipe the graph, the EMR or the ledger.
+if [ ! -e "$RELATE_PATH" ]; then
+  python scripts/seed_graph.py
+fi
+
+python scripts/run_llm_proxy.py &
+
+(
+  while true; do
+    python -m src.app || true
+    echo ">>> worker exited; restarting in ${WORKER_RESTART_DELAY}s (same Catalyst app ID, runs resume)"
+    sleep "$WORKER_RESTART_DELAY"
+  done
+) &
+
+exec python nasiko/a2a_server.py --host 0.0.0.0 --port "$PORT" --worker "http://127.0.0.1:$APP_PORT"

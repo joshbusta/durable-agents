@@ -16,3 +16,4 @@ data/emr_mode.*
 *.log
 
 .DS_Store
+dist/
