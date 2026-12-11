@@ -60,40 +60,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Acceptance: `make check`. Live (`gpt-4o-mini`) crash test on `cc-emr-<n>`: the ledger shows the pre-crash calls under boot_id A, exactly one re-run hash under boot_id B, and no repeats of finished calls. Counts in the handoff.
 - Handoff: _(empty)_
 
-### T-17: Worker HTTP API (every demo action is an endpoint)
-- Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h   | Claimed: 13:40
-- Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
-- Touches: src/worker_api.py (new `APIRouter`), src/app.py (`include_router` + `app.state.workflow_client`), src/tools/_common.py (ring buffer of `>>> TOOL` lines), src/graph/conn.py (process-wide lock in `connect()`: a 2nd Relate connection in the same process fails at once with `storage locked`, so a dashboard poll could fail a tool), tests/test_worker_api.py, test.http, docs/changes/cc-T-17-worker-api.md. `/paper-entries` → `paper_entries.add_late_entry`; `/provenance` → `src.graph.queries.provenance`.
-- Contents: implements every worker endpoint in ARCHITECTURE §5b.
-  - `GET /health` → `{agent_id, pid}`.
-  - `GET /runs/{id}`: workflow status from `DaprWorkflowClient`, per-step status, and the last 20 `>>> TOOL` lines (kept in a ring buffer in the worker).
-  - `GET|POST /emr/mode`: reads/writes `<dir of EMR_PATH>/emr_mode.<AGENT_ID>`, the same file `MockEmr` reads (T-03). Rejects values outside `EmrMode`.
-  - `POST /paper-entries {entry_id}`: only IDs in `LATE_ENTRIES`. Adds to the stub log until T-07. Idempotent.
-  - `GET /provenance?run_id=`: rows shaped like the §6 provenance query, from the stub log until T-07.
-  - `GET /tokens` and `POST /approve`: return 501 with `{"pending": "T-11"}` / `{"pending": "T-14"}`.
-  - The endpoints add no LLM calls and leave the workflow untouched. They read and change state only through the same deps the tools use (`src/tools/deps.py`).
-- Acceptance:
-  - `make check`: `tests/test_worker_api.py` hits each endpoint with FastAPI TestClient, with the runner mocked. It covers 501 on `/tokens` and `/approve`, 422 on a bad mode or entry ID, and idempotent `/paper-entries`.
-  - `test.http` has one request per endpoint.
-  - The crash test still passes, and afterwards `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode` and `/provenance?run_id=cc-emr-<n>` return 200.
-- Status: **PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/12.**
-- Handoff (cc):
-  - Works: all §5b worker endpoints in `src/worker_api.py`. Response shapes (for T-15):
-    - `/health` → `{agent_id, pid}`.
-    - `/runs/{id}` → `{id, status, steps: [{step, status}], tool_log}`. `status` is the Dapr status name, `NOT_FOUND` or `UNKNOWN`. `steps` = `load_queue`, `fetch_emr_state`, `reconcile_entry:E-n` (decision), `write_entry:E-n` (outcome).
-    - `/emr/mode` → `{mode}`. `/paper-entries` → `{entry_id, added}`. `/provenance` → `{run_id, rows}`.
-    - `/tokens` and `/approve` → 501 `{pending}`. Bad input → 422 `{error}` (or FastAPI's 422 for a bad body).
-  - Fix in `src/graph/conn.py`: `connect()` holds a process-wide lock. Relate refuses a 2nd connection even in the same process (`storage locked`), so a dashboard poll could have failed a tool.
-  - Live, `cc-emr-5` crash test with a 0.5s poller on 4 endpoints throughout: 233 × 200, 0 × 500, 0 `storage locked`. Only `write_entry E-004` re-ran. Attach 200. `verify-graph` 0 duplicates. 2 EMR agent records.
-  - Verify: `make check` (106 passed). The live steps are in PR #12. Afterwards: `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode`, `/provenance?run_id=cc-emr-<n>`.
-  - Left: after the merge, cc updates ARCHITECTURE §2 (worker API row) and §5b on main. `/tokens` is wired in T-11, `/approve` in T-14.
-  - Gotchas:
-    - `tool_log` holds only lines printed by the **current** process. After a restart it shows just the re-run step, because replayed tools never print.
-    - `POST /emr/mode` with `flaky` re-arms the 2 failures each time.
-    - The mode file `data/emr_mode.cc` persists. Delete it on reset (T-16 `demo-reset`).
-    - `/paper-entries` works on the worker only while it is up. While it is down, use the supervisor (T-18) or the T-12 script.
-  - Resume note: (cc) Found and fixed a same-process lock contention in the embedded graph DB that would have failed agent tool calls under dashboard polling; proven with a regression test and a live crash run under 0.5s polling (233/233 live responses OK).
-
 ## Ready (claimable, dependencies met)
 
 ### T-10b: token_report + baseline_run on `LedgerRecord` (follow-up to T-10)
@@ -432,6 +398,40 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-17: Worker HTTP API (every demo action is an endpoint)
+- Layer: L2   | Owner: cc   | Branch: cc/T-17-worker-api   | Est: 1h   | Claimed: 13:40
+- Depends on: T-04 (merged, `l2-green`). Must keep the L2 crash test green.
+- Touches: src/worker_api.py (new `APIRouter`), src/app.py (`include_router` + `app.state.workflow_client`), src/tools/_common.py (ring buffer of `>>> TOOL` lines), src/graph/conn.py (process-wide lock in `connect()`: a 2nd Relate connection in the same process fails at once with `storage locked`, so a dashboard poll could fail a tool), tests/test_worker_api.py, test.http, docs/changes/cc-T-17-worker-api.md. `/paper-entries` → `paper_entries.add_late_entry`; `/provenance` → `src.graph.queries.provenance`.
+- Contents: implements every worker endpoint in ARCHITECTURE §5b.
+  - `GET /health` → `{agent_id, pid}`.
+  - `GET /runs/{id}`: workflow status from `DaprWorkflowClient`, per-step status, and the last 20 `>>> TOOL` lines (kept in a ring buffer in the worker).
+  - `GET|POST /emr/mode`: reads/writes `<dir of EMR_PATH>/emr_mode.<AGENT_ID>`, the same file `MockEmr` reads (T-03). Rejects values outside `EmrMode`.
+  - `POST /paper-entries {entry_id}`: only IDs in `LATE_ENTRIES`. Adds to the stub log until T-07. Idempotent.
+  - `GET /provenance?run_id=`: rows shaped like the §6 provenance query, from the stub log until T-07.
+  - `GET /tokens` and `POST /approve`: return 501 with `{"pending": "T-11"}` / `{"pending": "T-14"}`.
+  - The endpoints add no LLM calls and leave the workflow untouched. They read and change state only through the same deps the tools use (`src/tools/deps.py`).
+- Acceptance:
+  - `make check`: `tests/test_worker_api.py` hits each endpoint with FastAPI TestClient, with the runner mocked. It covers 501 on `/tokens` and `/approve`, 422 on a bad mode or entry ID, and idempotent `/paper-entries`.
+  - `test.http` has one request per endpoint.
+  - The crash test still passes, and afterwards `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode` and `/provenance?run_id=cc-emr-<n>` return 200.
+- Status: **Done.** PR #12 merged (4e0a805). ARCHITECTURE §2/§3/§5b updated on main.
+- Handoff (cc):
+  - Works: all §5b worker endpoints in `src/worker_api.py`. Response shapes (for T-15):
+    - `/health` → `{agent_id, pid}`.
+    - `/runs/{id}` → `{id, status, steps: [{step, status}], tool_log}`. `status` is the Dapr status name, `NOT_FOUND` or `UNKNOWN`. `steps` = `load_queue`, `fetch_emr_state`, `reconcile_entry:E-n` (decision), `write_entry:E-n` (outcome).
+    - `/emr/mode` → `{mode}`. `/paper-entries` → `{entry_id, added}`. `/provenance` → `{run_id, rows}`.
+    - `/tokens` and `/approve` → 501 `{pending}`. Bad input → 422 `{error}` (or FastAPI's 422 for a bad body).
+  - Fix in `src/graph/conn.py`: `connect()` holds a process-wide lock. Relate refuses a 2nd connection even in the same process (`storage locked`), so a dashboard poll could have failed a tool.
+  - Live, `cc-emr-5` crash test with a 0.5s poller on 4 endpoints throughout: 233 × 200, 0 × 500, 0 `storage locked`. Only `write_entry E-004` re-ran. Attach 200. `verify-graph` 0 duplicates. 2 EMR agent records.
+  - Verify: `make check` (106 passed). The live steps are in PR #12. Afterwards: `curl localhost:8001/health`, `/runs/cc-emr-<n>`, `/emr/mode`, `/provenance?run_id=cc-emr-<n>`.
+  - Left: after the merge, cc updates ARCHITECTURE §2 (worker API row) and §5b on main. `/tokens` is wired in T-11, `/approve` in T-14.
+  - Gotchas:
+    - `tool_log` holds only lines printed by the **current** process. After a restart it shows just the re-run step, because replayed tools never print.
+    - `POST /emr/mode` with `flaky` re-arms the 2 failures each time.
+    - The mode file `data/emr_mode.cc` persists. Delete it on reset (T-16 `demo-reset`).
+    - `/paper-entries` works on the worker only while it is up. While it is down, use the supervisor (T-18) or the T-12 script.
+  - Resume note: (cc) Found and fixed a same-process lock contention in the embedded graph DB that would have failed agent tool calls under dashboard polling; proven with a regression test and a live crash run under 0.5s polling (233/233 live responses OK).
 
 ### T-10: Naive baseline run + token report
 - Layer: L4   | Owner: devin   | Branch: devin/T-10-baseline-report   | Est: 1.5h   | Claimed: 13:45
