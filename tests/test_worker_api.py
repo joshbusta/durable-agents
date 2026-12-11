@@ -6,6 +6,7 @@ so src.app (which builds the runner) is never imported.
 
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -163,7 +164,7 @@ def test_provenance_rejects_bad_run_id(client):
     assert client.get("/provenance", params={"run_id": "nope"}).status_code == 422
 
 
-@pytest.mark.parametrize("method, path, task", [("get", "/tokens", "T-11"), ("post", "/approve", "T-14")])
+@pytest.mark.parametrize("method, path, task", [("post", "/approve", "T-14")])
 def test_unbacked_endpoints_return_501(client, method, path, task):
     r = getattr(client, method)(path)
     assert r.status_code == 501 and r.json() == {"pending": task}
@@ -193,3 +194,19 @@ def test_in_process_graph_access_queues_instead_of_failing(deps):
     holder.join()
     poller.join()
     assert errors == []
+
+
+def test_tokens_reads_the_ledger(client, monkeypatch):
+    sample = Path(__file__).parent / "fixtures" / "ledger_sample.jsonl"
+    monkeypatch.setenv("LLM_LEDGER_PATH", str(sample))
+    body = client.get("/tokens", params={"run_id": "cc-emr-7"}).json()
+    assert (body["durable"]["calls"], body["naive"]["calls"], body["durable"]["rerun"]) == (12, 21, 1)
+    assert body["saved"]["tokens"] == 8550
+    assert client.get("/tokens").json()["run_id"] == "cc-emr-7"
+    assert client.get("/tokens", params={"run_id": "nope"}).status_code == 422
+
+
+def test_tokens_without_a_ledger_is_empty_not_an_error(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("LLM_LEDGER_PATH", str(tmp_path / "none.jsonl"))
+    r = client.get("/tokens")
+    assert r.status_code == 200 and r.json()["durable"]["calls"] == 0 and r.json()["saved"] is None
