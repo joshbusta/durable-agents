@@ -38,28 +38,10 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-01: ★ L1 green: unchanged quickstart crash test + repo scaffold
-- Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h   | Claimed: 12:19
-- Touches: Makefile, .env.example, .gitignore, data/.gitkeep, pyproject.toml, uv.lock, tests/test_smoke.py
-- Status: **L1 green at 12:24.** PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/2. After merge, tag `l1-green` on main.
-- Handoff (cc):
-  - Works:
-    - Diagrid CLI 1.152.0 installed (Homebrew). Logged in. Catalyst project `durable-agents` (managed kv + pubsub, default for this login). Agent `venue-scout` created.
-    - The unchanged quickstart crash test passes with ID `cc-l1-1`:
-      - `TOOL 1` replayed (not re-run).
-      - `TOOL 2` killed 8s in, then re-ran once after the restart.
-      - `TOOL 3` ran once.
-      - The re-issued `/crash/run` attached and returned HTTP 200 with the result.
-    - Scaffold: Makefile (`check`, `lint`, `test`, `l1-app`, `crash-test`, `verify-graph` stub, plus one stub per later task), `.env.example`, `.gitignore`, `data/.gitkeep`, ruff + pytest dev group, `tests/test_smoke.py`.
-  - Verify:
-    - `make check` (3 passed; 25 passed when merged with T-02's branch).
-    - For the crash test: `make l1-app` in one terminal, then the curl from `make crash-test` with a fresh `cc-l1-<n>`.
-  - Left: human merges PR #2, then cc tags `l1-green`.
-  - Gotchas:
-    - `make l1-app` sources `.env` so `OPENAI_API_KEY` reaches the app.
-    - `diagrid dev run` exits with "Dev session failed" when the app self-kills. That is expected; restart with the same command.
-    - Recovery starts by itself on restart, before any request.
-    - Later tasks: replace only your own stub line in the Makefile.
+### T-04: ★ Domain agent + tools + crash test with domain tools
+- Layer: L2   | Owner: cc   | Branch: cc/T-04-domain-agent   | Est: 1.5h   | Claimed: 12:31
+- Touches: src/agent.py, src/app.py, src/crash.py, src/tools/, src/stubs.py, dev-emr.cc.yaml, dev-emr.demo.yaml, test.http, Makefile (`run` stub line only), tests/test_tools_stub.py
+- Status: started. Full spec under Backlog. Uses `src/stubs.py` until T-03 merges.
 
 ### T-03: ★ Synthetic fixtures + rules + mock EMR
 - Layer: L2   | Owner: devin   | Branch: devin/T-03-rules-emr   | Est: 1.5h   | Claimed: 12:38
@@ -331,6 +313,30 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## Done
 
+### T-01: ★ L1 green: unchanged quickstart crash test + repo scaffold
+- Layer: L1   | Owner: cc   | Branch: cc/T-01-l1-green   | Est: 0.75h   | Claimed: 12:19
+- Touches: Makefile, .env.example, .gitignore, data/.gitkeep, pyproject.toml, uv.lock, tests/test_smoke.py
+- Status: **Done.** PR #2 merged; tagged `l1-green` (851a4da).
+- Handoff (cc):
+  - Works:
+    - Diagrid CLI 1.152.0 installed (Homebrew). Logged in. Catalyst project `durable-agents` (managed kv + pubsub, default for this login). Agent `venue-scout` created.
+    - The unchanged quickstart crash test passes with ID `cc-l1-1`:
+      - `TOOL 1` replayed (not re-run).
+      - `TOOL 2` killed 8s in, then re-ran once after the restart.
+      - `TOOL 3` ran once.
+      - The re-issued `/crash/run` attached and returned HTTP 200 with the result.
+    - Scaffold: Makefile (`check`, `lint`, `test`, `l1-app`, `crash-test`, `verify-graph` stub, plus one stub per later task), `.env.example`, `.gitignore`, `data/.gitkeep`, ruff + pytest dev group, `tests/test_smoke.py`.
+  - Verify:
+    - `make check` (3 passed; 25 passed when merged with T-02's branch).
+    - For the crash test: `make l1-app` in one terminal, then the curl from `make crash-test` with a fresh `cc-l1-<n>`.
+  - Left: human merges PR #2, then cc tags `l1-green`.
+  - Gotchas:
+    - `make l1-app` sources `.env` so `OPENAI_API_KEY` reaches the app.
+    - `diagrid dev run` exits with "Dev session failed" when the app self-kills. That is expected; restart with the same command.
+    - Recovery starts by itself on restart, before any request.
+    - Later tasks: replace only your own stub line in the Makefile.
+
+
 ### T-02: ★ Shared contracts (`src/contracts.py`)
 - Layer: L2   | Owner: devin   | Branch: devin/T-02-contracts   | Est: 1h   | Claimed: 12:24
 - Touches: src/__init__.py, src/contracts.py, tests/test_contracts.py, docs/ARCHITECTURE.md (changelog line only)
@@ -355,4 +361,6 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 
 ## Known-good checkpoints
 
-_(git tags that demo correctly, e.g. `l1-green`, with the command that demos them)_
+_(git tags that demo correctly, with the command that demos them)_
+
+- `l1-green` (851a4da): unchanged quickstart crash test. `make l1-app`, then follow `make crash-test` with a fresh `cc-l1-<n>`.
