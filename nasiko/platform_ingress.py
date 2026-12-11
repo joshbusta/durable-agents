@@ -26,7 +26,9 @@ FORWARD_HEADERS = ("content-type", "accept", "a2a-version", "traceparent", "trac
 
 
 def create_app(upstream: str, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
-    timeout = float(os.environ.get("A2A_WORKER_TIMEOUT", "150")) + 30
+    # Outlast the adapter: it holds a run message up to A2A_RUN_WAIT_SECONDS, each worker poll up to A2A_WORKER_TIMEOUT.
+    timeout = max(float(os.environ.get("A2A_RUN_WAIT_SECONDS") or 120),
+                  float(os.environ.get("A2A_WORKER_TIMEOUT") or 150)) + 60
     client = httpx.AsyncClient(base_url=upstream.rstrip("/"), transport=transport, timeout=timeout)
     app = FastAPI(title="Nasiko platform ingress")
 

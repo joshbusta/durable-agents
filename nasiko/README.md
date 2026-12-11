@@ -21,7 +21,7 @@ In the Nasiko dashboard, upload the zip with these settings:
 |---|---|
 | Persistent storage | mount path `/workspace` |
 | Container port | 8000 |
-| Env | `LLM_MODE=mock` first, then `live`; `DAPR_GRPC_ENDPOINT=https://grpc-prj14699478.cloud.r1.diagrid.io:443`; `DAPR_HTTP_ENDPOINT=https://http-prj14699478.cloud.r1.diagrid.io:443`; `LLM_SLOW_CALL=3`; `LLM_SLOW_SECONDS=60` |
+| Env | `A2A_AUTH=platform`; `LLM_MODE=mock` first, then `live`; `DAPR_GRPC_ENDPOINT=https://grpc-prj14699478.cloud.r1.diagrid.io:443`; `DAPR_HTTP_ENDPOINT=https://http-prj14699478.cloud.r1.diagrid.io:443`; `LLM_SLOW_CALL=3`; `LLM_SLOW_SECONDS=90` |
 | Secret | `DAPR_API_TOKEN` = the API token of the Catalyst app ID **`emr-reconciler-nasiko`**. Never reuse `emr-reconciler`: the laptop worker would pick up the container's workflow activities. |
 | Model | gpt-4o-mini via Nasiko's LLM router (your key under "Set up a model key"). Free tier: 50 model calls/day. A live run is about 6 calls. |
 
@@ -29,13 +29,16 @@ Get the token without printing it: `diagrid appid get emr-reconciler-nasiko --pr
 
 ## Demo: crash on Nasiko and prove that only the interrupted call is re-billed
 
-Run IDs are `cc-emr-1<nn>` (101, 102, …). `validate_run_id` is a frozen contract, and the separate app ID keeps these instance IDs apart from the laptop's.
+Run IDs are `nasiko-emr-<n>` (T-25; the only form the T-22 adapter accepts). The separate Catalyst app ID keeps these instance IDs apart from the laptop's.
 
-1. Chat `run cc-emr-101`. The proxy ledgers LLM call #3 and then holds it for 60 s (`LLM_SLOW_CALL`).
-2. While it is held, run `nasiko restart <agent>` (or Restart in the UI). This is a real container crash: the worker, proxy and adapter all die, and `/workspace` survives.
-3. When the agent is back, chat `run cc-emr-101` again to re-attach. Dapr replays the finished steps from Catalyst, and only call #3 runs again.
-4. Chat `report cc-emr-101`. The ledger shows 2 boots and `re-run 1`, and no finished call appears twice. In Nasiko's observe/usage view, the gateway's per-call token rows for the two flows should match the ledger lines.
+1. Chat `run nasiko-emr-1`. In the logs, wait for `>>> SLOW LLM CALL #3 ... KILL THE WORKER NOW`: the proxy has ledgered call #3 and holds it for 90 s.
+2. While it is held, press **Stop**, then **Start**. Not Restart: Restart may replace the container one instance at a time, so two workers could briefly share `/workspace` and the Catalyst app ID.
+3. The new boot's logs show `>>> workspace before start: emr.json llm_calls.jsonl memory.rl` and **no** `seeded` line: `/workspace` survived.
+4. Chat `run nasiko-emr-1` again to re-attach (live mode: within 5 minutes, `TRACEPARENT_WAIT_SECONDS`). Dapr replays the finished steps from Catalyst, and only call #3 runs again.
+5. Chat `report nasiko-emr-1`: the durable side shows 2 boots, `re-run 1`, `replayed 2`. In Observe (Sessions / Traces / Flows / Spend), the run spans two flows. Call #3 appears in both: the one re-billed call.
+
+Auth: Nasiko's agent proxy sends no bearer to uploaded agents and its server is the sole ingress, so with `A2A_AUTH=platform` the adapter stays on loopback and `nasiko/platform_ingress.py` faces the platform network (POST needs Nasiko's `x-user-id`). Outside Nasiko, set `A2A_TOKEN` instead.
 
 The honest claim: no completed step is re-billed; only the interrupted step re-runs.
 
-Local stand-in (no Docker): unzip into a scratch dir and run `sh nasiko/entrypoint.sh` with `PATH=<repo>/.venv/bin:$PATH PORT=8090 WORKSPACE=<scratch>/workspace LLM_MODE=mock LLM_SLOW_CALL=3` plus the three `DAPR_*` vars. Verified Dec 11 on `cc-emr-10`: 2 boots, 1 re-run, 2 replayed, each tool started once, verify-graph 0 duplicates, and a second boot on the same workspace did not re-seed.
+Local stand-in (no Docker): unzip into a scratch dir and run `sh nasiko/entrypoint.sh` with `PATH=<repo>/.venv/bin:$PATH PORT=8090 A2A_AUTH=platform WORKSPACE=<scratch>/workspace LLM_MODE=mock LLM_SLOW_CALL=3` plus the three `DAPR_*` vars, and send JSON-RPC to :8090 with an `x-user-id` header. Stop it by killing the entrypoint shell first (its loop restarts the worker). Verified Dec 11 on the `emr-reconciler-nasiko` identity with `nasiko-emr-1` (so start real runs at `nasiko-emr-2`): killed everything while call #3 was held, started again on the same workspace (no re-seed), re-attached, completed; ledger 12 calls, 2 boots, 1 re-run, 2 replayed; no tool started twice; verify-graph 0 duplicates.
