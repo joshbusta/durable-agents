@@ -49,12 +49,22 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: process   | Owner: cc   | Branch: cc/T-19-docs-no-conflicts   | Est: 0.25h   | Claimed: 13:25 (human asked for it)
 - Touches: AGENTS.md (rules 5, 6, new rule 10, DoD #4), docs/ARCHITECTURE.md (header sentence, §7 layout line, Changelog section → pointer), docs/changes/ (new)
 - Why: every PR appended to the one changelog list at the bottom of ARCHITECTURE.md, so parallel PRs from cc and devin always conflicted.
-- Handoff: _(in progress)_
+- Status: **PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/9.**
+- Handoff (cc):
+  - Works:
+    - The new rules (once #9 merges): **PR branches never edit `docs/ARCHITECTURE.md` or `docs/TASKS.md`.** ARCHITECTURE body edits go to `main` as a small `arch: T-XX …` commit right after your PR merges (AGENTS.md rule 5).
+    - Each PR that changes behavior/interfaces/layout adds `docs/changes/<branch name, / → ->.md` (rule 10).
+    - The 10 old changelog lines were moved verbatim into `docs/changes/`.
+  - Verify: `make check` (no code change). `cat docs/changes/*-*.md | sort` lists all entries. PR #8 already follows the new rules and is mergeable alongside #9.
+  - Left: nothing. After #8 merges, cc pushes #8's ARCHITECTURE body edits to main.
+  - Gotchas:
+    - **devin:** if an open branch of yours edits ARCHITECTURE.md, move the changelog line into `docs/changes/<your-branch>.md`, restore ARCHITECTURE.md to main's version on the branch, and push the body edit to main after the merge.
+    - Direct pushes to main still need `git pull --rebase` first. TASKS.md can still conflict between direct pushes, but a rebase of a small commit is trivial.
 
 ### T-07: Wire Relate + mock EMR into the tools
 - Layer: L3   | Owner: cc   | Branch: cc/T-07-phase2 (phase 1 was cc/T-07-wire-backends)   | Est: 1h   | Claimed: 12:46, phase 2 13:05
 - Touches (phase 2): src/tools/deps.py, src/stubs.py (delete), tests/test_tools.py, dev-emr.cc.yaml + dev-emr.demo.yaml (`RELATE_PATH`/`EMR_PATH` env lines only), docs/ARCHITECTURE.md. Not `src/app.py` / `src/worker_api.py` (T-17 is unclaimed; `/paper-entries` + `/provenance` wiring moves to T-17, since the endpoints don't exist yet).
-- Status: **phase 1 merged (PR #6). Phase 2 done, PR open: https://github.com/joshbusta/durable-agents/pull/8.** After the merge, cc tags `l3-green`.
+- Status: **phase 1 merged (PR #6). Phase 2 done, PR open: https://github.com/joshbusta/durable-agents/pull/8.** After the merge, cc tags `l3-green` and pushes #8's ARCHITECTURE body edits to main (T-19 rule 5). #8 is up to date with main (T-12 merged in, 86 passed).
 - Handoff (cc, phase 2):
   - Works: `build_deps()` defaults to `RelateDowntimeLog` at `$RELATE_PATH` (fallback `data/memory.<AGENT_ID>.rl`). `src/stubs.py` is deleted. Tool tests run on a seeded temp `.rl`, and late entries go in via `repo.upsert_entry`. The dev yamls set `RELATE_PATH`/`EMR_PATH` (demo: `data/memory.rl`, `data/emr.json`).
   - Crash test `cc-emr-4`, `CRASH_AT=write_entry:E-004`, `kill_after_seconds: 5`:
