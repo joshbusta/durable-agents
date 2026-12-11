@@ -4,7 +4,12 @@ Read this file first, then `docs/ARCHITECTURE.md` (how the system works) and `do
 
 ## What we are building
 
-A durable incident-response agent for Durable Agents Hack Day (Dec 11, 2026). An alert comes in, the agent triages it, investigates a service-dependency graph, proposes a remediation (e.g. roll back a deploy), and waits for human approval before acting. We deliberately kill it mid-run and prove it resumes without repeating finished work.
+A durable **EMR downtime reconciliation** agent for Durable Agents Hack Day (Dec 11, 2026). While an EMR (electronic medical record) system was down, staff recorded medications, orders and vitals on paper. After the outage, the agent works through the queue of paper `DowntimeEntry` records. It compares each one with the current state of a **mock** EMR, decides with plain rules whether it is still needed, already done, or contradicted, and writes each needed entry back exactly once. We deliberately kill it mid-run and prove it resumes without repeating finished work. Writing to the EMR always re-checks current state immediately before acting, so a paper duplicate that appears while the agent is down is caught, not written twice.
+
+Scope and safety (non-negotiable):
+- **Synthetic data only.** About 5 hand-written fake patients. No real, Synthea or "de-identified" data, ever.
+- **Administrative reconciliation only.** The agent makes no clinical judgments. Every conflict is **flagged for a clinician and never auto-resolved**. Clinician approval of each write is a later-layer stretch goal.
+- The EMR is a mock we own. Nothing talks to a real clinical system.
 
 Stack (all four required; Diagrid is mandatory for eligibility):
 - **CrewAI**: agent + `@tool` functions
@@ -20,7 +25,7 @@ Build order is layered. A layer is done only when the crash test still passes (s
 |---|---|---|---|
 | `cc` | Claude Code | The human's laptop | Anything that needs the local runtime: Diagrid CLI login, `diagrid dev run`, Docker/Nasiko, the real crash test, demo rehearsal, `RESUME_BULLETS.md` |
 | `devin` | Devin | Its own cloud VM, clones from GitHub | Self-contained modules that can be tested offline: Relate schema + seed data + queries, tool logic with mocks, chaos panel UI, Nasiko Flows API client, baseline/token-report scripts, tests |
-| `human` | The developer | — | Final say, merges to `main`, assigns tasks, owns the demo ID `inc-42` |
+| `human` | The developer | — | Final say, merges to `main`, assigns tasks, owns the demo ID `emr-42` |
 
 Devin **cannot** see untracked files, the human's local Docker, or the human's Diagrid login. Anything Devin needs must be committed and pushed (except secrets; see below). The **only** way the agents talk to each other is through git: `docs/TASKS.md`, `docs/ARCHITECTURE.md`, PR descriptions, and code.
 
@@ -48,12 +53,17 @@ Devin **cannot** see untracked files, the human's local Docker, or the human's D
 
 | Resource | `cc` | `devin` | Demo (human only) |
 |---|---|---|---|
-| Workflow instance IDs | `cc-inc-<n>` | `devin-inc-<n>` | `inc-42` |
+| Workflow instance IDs | `cc-emr-<n>` | `devin-emr-<n>` | `emr-42` |
 | Relate file | `data/memory.cc.rl` | `data/memory.devin.rl` | `data/memory.rl` |
+| Mock EMR file | `data/emr.cc.json` | `data/emr.devin.json` | `data/emr.json` |
+| LLM ledger | `data/llm_calls.cc.jsonl` | `data/llm_calls.devin.jsonl` | `data/llm_calls.jsonl` |
 | App port | 8001 | 8101 | 8000 |
+| LLM proxy port | 8011 | 8111 | 8010 |
+| Chaos panel port | 8021 | 8121 | 8020 |
 
-- Set these with env vars `AGENT_ID`, `RELATE_PATH` and `APP_PORT`. Never hard-code them.
-- `data/*.rl` is gitignored. Seed data is committed as a script (`scripts/seed_graph.py`), not as a `.rl` file.
+- Set these with env vars `AGENT_ID`, `RELATE_PATH`, `EMR_PATH`, `LLM_LEDGER_PATH`, `APP_PORT`, `LLM_PROXY_PORT` and `CHAOS_PORT`. Never hard-code them.
+- Never use `emr-42` outside the real demo. A finished instance ID can only be attached to, not re-run.
+- `data/*.rl`, `data/*.json` and `data/*.jsonl` are gitignored. Seed data is committed as a script (`scripts/seed_graph.py`), not as a `.rl` file.
 - Never open one `.rl` file from two processes. Relate allows one writer per file. After a crash, confirm the old process is dead before restarting.
 - Devin does not run against the shared Diagrid Catalyst project unless the human explicitly gives it credentials for that task. Without them, Devin tests with mocks.
 
@@ -62,9 +72,9 @@ Devin **cannot** see untracked files, the human's local Docker, or the human's D
 - **The orchestrator stays deterministic.** No LLM calls, `datetime.now()`, `random` or `uuid4()` in workflow/orchestrator code. Those go inside tools/activities.
 - **Finished activities are replayed, not re-run. The interrupted one runs again.** Every side-effecting tool must be idempotent.
 - **Graph writes use `MERGE` on a stable ID only.** Set changing properties with `SET`. Never `MERGE` on a property that changes (like `status`), or you will get duplicates.
-- **IDs are deterministic,** e.g. `step_id = f"{incident_id}:{step_name}"`, `action_id = f"{incident_id}:rollback:{deploy_id}"`. Never generate random IDs inside a tool.
+- **IDs are deterministic,** e.g. `step_id = f"{run_id}:{step_name}"`, `decision_id = f"{run_id}:reconcile:{entry_id}"`, `write_key = f"{run_id}:write:{entry_id}"` (the same pattern as an incident's `action_id = f"{incident_id}:rollback:{deploy_id}"`). Never generate random IDs inside a tool.
 - **Open a fresh `relate.connect(RELATE_PATH)` inside each tool call.** Connections are bound to one thread, so never share a global connection.
-- **External side effects check the graph first.** Before performing an action (e.g. a rollback), look up its `Action` node by idempotency key. If its status is `DONE`, return the recorded result instead of acting again.
+- **External side effects check the graph first.** Before performing an action (e.g. an EMR write), look it up by idempotency key (`EmrWrite` node / EMR record with that `write_key`). If it is already `DONE`, return the recorded result instead of acting again. Then re-read the current EMR and downtime log (check-then-write), using plain rules and no LLM, so a step that runs after a crash always sees fresh state.
 - **Use the same instance ID to resume.** A new ID starts a new, full-price run.
 - **Be honest in claims.** Never write "zero duplicated tokens". The accurate claim is "no completed step is re-billed; only the interrupted step re-runs".
 
@@ -72,7 +82,7 @@ Devin **cannot** see untracked files, the human's local Docker, or the human's D
 
 - Never commit secrets. Keep `.env.example` up to date with every variable name.
 - `cc` reads `.env` locally. Devin uses its own secret store; the human adds keys there.
-- Variables: `OPENAI_API_KEY`, `MODEL` (cheap model, e.g. `gpt-4o-mini`), `LLM_MODE` (`live` | `mock`), `AGENT_ID`, `RELATE_PATH`, `APP_PORT`, plus Nasiko/Exa variables as they are added.
+- Variables: `OPENAI_API_KEY`, `MODEL` (cheap model, e.g. `gpt-4o-mini`), `LLM_MODE` (`live` | `mock`), `AGENT_ID`, `RELATE_PATH`, `EMR_PATH`, `EMR_MODE` (`up` | `down` | `flaky`), `LLM_LEDGER_PATH`, `LLM_PROXY_PORT`, `CRASH_AT`, `CRASH_DELAY_SECONDS`, `APP_PORT`, `CHAOS_PORT`, plus Nasiko/Exa variables as they are added.
 - Use `LLM_MODE=mock` for tests and rehearsals so runs are free and deterministic.
 
 ## Definition of done (every task)

@@ -1,96 +1,142 @@
-# Architecture: Durable Incident-Response Agent
+# Architecture: Durable EMR Downtime Reconciliation Agent
 
 This is the living description of how the system works **right now** and where it is heading. Update it in the same PR as any change to behavior, interfaces or layout, and add a changelog line at the bottom. Mark each item **[built]**, **[in progress]** or **[planned]**.
 
 ## 1. One-paragraph summary
 
-An alert (e.g. "checkout latency spiking") starts a durable workflow with a fixed instance ID. A CrewAI agent wrapped by Diagrid's `DaprWorkflowAgentRunner` triages the alert, investigates a Relate graph of services, dependencies and recent deploys to find the likely cause, and proposes a remediation. The remediation waits for human approval and then runs exactly once. Every LLM call and tool call is a Dapr activity checkpointed to Diagrid Catalyst, so after a crash, finished calls are replayed from history and only the interrupted call runs again. Nasiko records the traces and token use that prove it.
+During an EMR outage, staff record medications, orders and vitals on paper. Afterwards a reconciliation run starts as a durable workflow with a fixed instance ID (demo: `emr-42`). One CrewAI agent wrapped by Diagrid's `DaprWorkflowAgentRunner` loads the queue of paper `DowntimeEntry` records, fetches the current state of a **mock** EMR, and classifies each entry with plain rules as `STILL_NEEDED`, `DONE_ON_PAPER` or `CONTRADICTED`. It then writes each still-needed entry back to the EMR exactly once, using check-then-write keyed by a deterministic `write_key`, and flags every conflict for a clinician. Every LLM call and tool call is a Dapr activity checkpointed to Diagrid Catalyst, so after a crash, finished calls are replayed from history and only the interrupted call runs again. Relate holds the synthetic chart, the downtime log and the provenance/idempotency ledger. Nasiko and an LLM-call ledger record the traces and token use that prove it. All data is synthetic. The agent does administrative reconciliation only.
 
 ## 2. Components
 
 | Component | Role | Status |
 |---|---|---|
-| CrewAI `Agent` + `@tool`s | Reasoning + tools (triage, investigate, propose_fix, execute_fix) | [planned] |
-| `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [planned] |
-| Diagrid Catalyst | Stores workflow history in the cloud (code + graph stay local) | [planned] |
-| Relate (`relate-db`, file at `$RELATE_PATH`) | Service graph + audit trail + idempotency ledger | [planned] |
-| Nasiko | Traces, per-step tokens, before/after comparison | [planned] |
-| Chaos panel (`/chaos`) | Buttons: kill process, inject timeout, fake 429, send approval | [planned, stretch] |
-| Baseline script | Same scenario without Diagrid, restarts from zero, for the tokens-saved number | [planned] |
+| CrewAI `Agent` + 4 `@tool`s | `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` | [planned] |
+| `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`, package `diagrid[crewai]==0.5.0`) | Turns each LLM/tool call into a durable activity | [planned] (quickstart version works in `crash_test.py`) |
+| Diagrid Catalyst | Stores workflow history in the cloud (code, graph and EMR stay local) | [planned] |
+| Relate (`relate-db`, file at `$RELATE_PATH`) | Synthetic chart + downtime log + decisions, writes, flags (provenance) + idempotency ledger | [planned] |
+| Mock EMR (`src/emr_mock.py`, JSON file at `$EMR_PATH`) | The "external system" we write to. Mode switch `up` / `down` / `flaky` (flaky = first 2 calls fail, then succeed) | [planned] |
+| Rules (`src/rules.py`) | Pure functions: `reconcile()` and `check_before_write()`. No LLM, zero tokens | [planned] |
+| LLM proxy + ledger (`src/llm_ledger/`) | OpenAI-compatible endpoint. `LLM_MODE=mock`: scripted, deterministic, free. `live`: passes through to OpenAI. Writes one JSONL line per call that **actually executes**, so replayed calls never appear | [planned] |
+| Nasiko | Traces, per-step tokens, before/after comparison (integration path: §4 Q1) | [planned] |
+| Baseline + token report scripts | Same scenario without Diagrid, restarted from zero, for the durable-vs-naive comparison | [planned] |
+| Chaos panel (`scripts/chaos_panel.py`) | Separate process. Buttons: EMR up/down/flaky, kill app, inject paper duplicate (only while app is dead), approve (stretch) | [planned, L6] |
 
 ## 3. Verified facts about the tools (checked Dec 11)
 
-- `DaprWorkflowAgentRunner(agent=..., name=..., state_store=..., max_iterations=...)` wraps a **single CrewAI `Agent`, not a `Crew`**. Each tool execution becomes a durable activity.
-- The CrewAI runner has **no built-in human-approval or external-event hook**. Approval therefore needs either a custom parent Dapr workflow using `ctx.wait_for_external_event(...)` or a design choice made in a later layer. (Diagrid's HolmesGPT runner does have durable approvals and can serve as a reference.)
-- The quickstart's crash demo is `agents/crewai/crash_test.py` in `diagridio/catalyst-quickstarts`: `POST /crash/run` with `{id, prompt, kill_after_seconds}`. Resending the same ID attaches to the existing run (200 = result, 202 = try again).
-- Relate: one writer per `.rl` file; connections are bound to one thread; each `execute()` is durable once it returns.
+- `DaprWorkflowAgentRunner(agent=..., name=..., state_store=..., max_iterations=...)` wraps a **single CrewAI `Agent`, not a `Crew`**. Each LLM call and each tool execution becomes a durable activity. **Design: one agent with several tools.**
+- The CrewAI runner has **no built-in human-approval or external-event hook**. Approval needs a custom Dapr workflow using `ctx.wait_for_external_event(...)` (pattern reference: `catalyst-quickstarts/workflow/python`; Diagrid's HolmesGPT runner also has durable approvals). This is a later-layer task (T-14) pending mentor question Q2.
+- The runner's activity **retry policy is hard-coded**: 3 attempts, 1s first interval, backoff 2.0, max 30s. Outages longer than about 3s make the activity fail. The demo shows retries with a dependency that fails twice and then succeeds (`EMR_MODE=flaky`). The long outage in the demo is the **killed worker**, not a long retry.
+- On restart the orchestrator replays deterministically and **cannot detect that it crashed**. So there is no "re-verify after resume" step. Instead, **every side-effecting tool re-checks current state immediately before acting** (check-then-write, keyed by a deterministic idempotency key), with plain rules, not an LLM, so it costs zero tokens. The interrupted or not-yet-run tool therefore always sees fresh state.
+- The quickstart's crash demo (`crash_test.py`, from `diagridio/catalyst-quickstarts/agents/crewai`): `POST /crash/run` with `{id, prompt, kill_after_seconds}`. Resending the same ID attaches to the existing run (200 = result, 202 = try again). `POST /crash/kill` does `os._exit(1)`. `CRASH_DELAY_SECONDS` sets the slow step's length. The slow tool is second, so the crash lands between two known points.
+- `dapr-ext-workflow` (`DaprWorkflowClient`) comes in as a dependency of `diagrid` 0.5.0 and is what makes attach-by-ID possible.
+- Relate: one writer per `.rl` file; connections are bound to one thread (open one per tool call); each `execute()` is durable once it returns. Use `MERGE` on stable IDs only and set changing fields with `SET`.
 
 ## 4. Open questions (resolve with mentors, then move to section 3)
 
-- [ ] Nasiko: best way to get per-tool-call spans from CrewAI. Is it the A2A gateway, routing LLM calls through Nasiko, OTel directly, or the Flows API (`POST /api/flows`, `/api/flows/{id}/steps`)?
-- [ ] Nasiko: does a resumed Diagrid run show up as the same trace/session or a new one?
-- [ ] Diagrid: recommended way to sequence several runner-wrapped agents (child workflows?) and to add an approval wait.
+- [ ] **Q1 Nasiko:** For a CrewAI agent wrapped by `DaprWorkflowAgentRunner`, what is the fastest supported way to get per-LLM-call and per-tool-call spans with token counts into Nasiko: A2A gateway, routing LLM calls through Nasiko, an OTel exporter, or the Flows API (`POST /api/flows`, `/api/flows/{id}/steps`)? Does a run resumed with the same instance ID show as one trace or two? *(Kept behind `src/tracing.py` until answered.)*
+- [ ] **Q2 Diagrid approval:** To add a clinician approval wait, should the runner's workflow run as a child of a custom parent workflow that calls `ctx.wait_for_external_event`, or is there a supported hook in 0.5.0? Can the runner's workflow be started as a child workflow?
+- [ ] **Q3 Diagrid retry:** Can the runner's hard-coded activity retry policy be overridden in 0.5.0? (Plan assumes no.)
 
 ## 5. Execution flow (target)
 
 ```
-alert + instance_id ──▶ runner (durable workflow)
-   ├─ activity: triage_alert          → MERGE Incident, Step
-   ├─ activity: investigate_blast_radius → Cypher path query over Service/DEPENDS_ON/Deploy
-   ├─ activity: propose_fix            → MERGE Decision, Action{status:PROPOSED}
-   ├─ wait: human approval             (layer 4+; mechanism TBD per section 3)
-   └─ activity: execute_fix            → check Action by key; act once; SET status DONE
+POST /crash/run {id: run_id, kill_after_seconds?}   (CRASH_AT picks where the slow point + self-kill are armed)
+  └─ runner (durable workflow, instance ID = run_id)
+     ├─ activity: LLM turn
+     ├─ activity: load_queue(run_id)           fast  → MERGE Run, Step; returns entry IDs only
+     ├─ activity: LLM turn
+     ├─ activity: fetch_emr_state(run_id)      SLOW  → mock EMR read (flaky-able); L2 crash window
+     ├─ activity: reconcile_entry(run_id, E-n) ×N    → rules.reconcile(); MERGE Decision
+     ├─ activity: write_entry(run_id, E-n)     ×N    → check-then-write:
+     │      1. EMR record with write_key exists?          → ALREADY_WRITTEN (return recorded result)
+     │      2. re-read EMR + downtime log (rules, no LLM)
+     │      3. paper duplicate / contradiction found?     → MERGE Flag, FLAGGED_* (never auto-resolved)
+     │      4. else write EMR once, MERGE EmrWrite{status: DONE}
+     ├─ wait: clinician approval                (stretch, T-14; mechanism per Q2)
+     └─ final LLM turn → summary
 ```
+
+The L5 stand-out scenario: `CRASH_AT=write_entry:E-004`. The agent has already decided E-004 is `STILL_NEEDED` (that decision is in history and is replayed, not re-checked). While the app is dead, `scripts/inject_paper_duplicate.py` adds `E-004P`, a late paper entry for the same medication. On restart, the interrupted `write_entry(E-004)` re-runs, re-reads the downtime log, finds `E-004P` and flags it instead of double-documenting the medication.
 
 ## 6. Graph schema (Relate)
 
-Nodes (key property in bold):
-- `Incident {`**id**`, status, severity, title}`
-- `Step {`**id** = `incident_id:step_name`, `status, started_at, finished_at}`
-- `Service {`**name**`, owner, tier}`
-- `Deploy {`**id**`, service, version, deployed_at}`
-- `Decision {`**id**`, summary, confidence}`
-- `Action {`**id** = idempotency key, `type, status, result}`. Status: `PROPOSED` → `APPROVED` → `DONE`
-- `Approval {`**id**`, approver, approved_at}`
+All data is synthetic. Nodes (key property in bold):
+- `Patient {`**id**` (e.g. P-003), display_name, synthetic_mrn}`
+- `Encounter {`**id**`, unit}`
+- `Medication {`**code**`, name}`
+- `Order {`**id**`, kind, dose}`
+- `DowntimeEntry {`**id**` (e.g. E-004), kind, code, dose, recorded_at, recorded_by, source: 'paper', late: bool}`
+- `Run {`**id**` = workflow instance ID}`
+- `Step {`**id** = `run_id:step_name`, `status}`
+- `Decision {`**id** = `run_id:reconcile:entry_id`, `outcome, rule, reason}`. Outcome: `STILL_NEEDED` | `DONE_ON_PAPER` | `CONTRADICTED`
+- `EmrWrite {`**id** = `write_key` = `run_id:write:entry_id`, `status, source: 'agent', emr_record_id}`. Status: `PENDING` → `DONE` | `FLAGGED` | `SKIPPED`
+- `Flag {`**id** = `run_id:flag:entry_id`, `kind: DUPLICATE | CONTRADICTION, status: OPEN}`
+- `Approval {`**id**`, approver, approved_at}` (stretch)
 
 Relationships:
-- `(Incident)-[:HAS_STEP]->(Step)`
-- `(Incident)-[:AFFECTS]->(Service)`
-- `(Service)-[:DEPENDS_ON]->(Service)`
-- `(Deploy)-[:CHANGED]->(Service)`
-- `(Step)-[:PRODUCED]->(Decision)`
-- `(Decision)-[:BASED_ON]->(Deploy|Service)`
-- `(Decision)-[:PROPOSES]->(Action)`
-- `(Approval)-[:APPROVES]->(Action)`
+- `(Patient)-[:HAS_ENCOUNTER]->(Encounter)`, `(Encounter)-[:HAS_ORDER]->(Order)`, `(Order)-[:FOR_MED]->(Medication)`
+- `(DowntimeEntry)-[:FOR_ENCOUNTER]->(Encounter)`
+- `(Run)-[:HAS_STEP]->(Step)`, `(Run)-[:MADE]->(Decision)`, `(Decision)-[:ABOUT]->(DowntimeEntry)`
+- `(Decision)-[:LED_TO]->(EmrWrite | Flag)`
+- `(EmrWrite)-[:FROM_ENTRY]->(DowntimeEntry)`
+- `(Flag)-[:CITES]->(DowntimeEntry)` (both the original and the duplicate or contradicting entry)
+- `(Approval)-[:APPROVES]->(EmrWrite)`
 
 Write pattern (always):
 ```cypher
-MERGE (s:Step {id: $step_id})
-SET s.status = $status, s.finished_at = $ts   // $ts computed inside the tool
-WITH s
-MERGE (i:Incident {id: $incident_id})
-MERGE (i)-[:HAS_STEP]->(s)
+MERGE (w:EmrWrite {id: $write_key})
+SET w.status = $status, w.emr_record_id = $emr_record_id
+WITH w
+MERGE (e:DowntimeEntry {id: $entry_id})
+MERGE (w)-[:FROM_ENTRY]->(e)
 ```
+
+Provenance query (for each write: source, decision behind it, who approved it):
+```cypher
+MATCH (w:EmrWrite)-[:FROM_ENTRY]->(e:DowntimeEntry)
+OPTIONAL MATCH (d:Decision)-[:LED_TO]->(w)
+OPTIONAL MATCH (a:Approval)-[:APPROVES]->(w)
+RETURN w.id AS write_key, w.status AS status, w.source AS written_by,
+       e.id AS entry, e.source AS entry_source,
+       d.outcome AS decision, d.rule AS rule,
+       coalesce(a.approver, 'not yet approved') AS approved_by
+ORDER BY entry
+```
+
+### 6b. Design principle: opaque IDs in activity payloads
+
+Workflow history is stored in Diagrid Catalyst (cloud), so tool inputs and outputs carry **opaque IDs only** (`P-003`, `E-004`, `write_key`, decision outcomes). Clinical details (medication, dose, notes) stay in the local Relate graph and mock EMR, and tools look them up by ID. This is a cheap design choice to keep clinical-looking detail out of activity payloads. It is **not a compliance claim**, and the project uses synthetic data only.
 
 ## 7. Repo layout (target)
 
 ```
 AGENTS.md  CLAUDE.md  .env.example  Makefile
-docs/ARCHITECTURE.md  docs/TASKS.md
-src/contracts.py      # shared pydantic models + tool signatures (frozen)
-src/tools/            # @tool functions, one file per tool
-src/graph/            # relate helpers, queries, schema
-src/app.py            # runner + HTTP endpoints (/run, /crash/run, /approve)
-src/chaos/            # chaos panel (stretch)
-scripts/seed_graph.py scripts/baseline_run.py scripts/token_report.py
+docs/ARCHITECTURE.md  docs/TASKS.md  docs/DEMO.md
+main.py  crash_test.py  dev-crash-test.yaml   # unchanged quickstart, kept as the L1 regression reference
+dev-emr.cc.yaml  dev-emr.demo.yaml            # appID emr-reconciler
+src/contracts.py      # shared pydantic models, enums, ID helpers, Protocols, tool signatures (frozen)
+src/fixtures.py       # hand-written synthetic patients + downtime queue
+src/rules.py          # reconcile() and check_before_write(), pure
+src/emr_mock.py       # JSON-file mock EMR with up/down/flaky
+src/llm_ledger/       # OpenAI-compatible mock/passthrough proxy + JSONL ledger
+src/graph/            # relate connection, repo (MERGE-only), queries
+src/tools/            # @tool wrappers, one file per tool
+src/agent.py          # build_agent()
+src/crash.py          # CRASH_AT slow point + self-kill (moved from crash_test.py)
+src/app.py            # runner + /crash/run, /crash/kill (+ /approve, stretch)
+src/tracing.py        # Tracer interface (Noop / JSONL / Nasiko)
+src/chaos/            # chaos panel assets
+scripts/seed_graph.py scripts/verify_graph.py scripts/run_llm_proxy.py
+scripts/baseline_run.py scripts/token_report.py scripts/inject_paper_duplicate.py scripts/chaos_panel.py
 tests/
-data/                 # *.rl, gitignored
+data/                 # *.rl, *.json, *.jsonl, gitignored
 ```
 
 ## 8. Runtime conventions
 
-See AGENTS.md "Runtime isolation". Demo instance ID: `inc-42`. Demo graph: `data/memory.rl`.
+See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo instance ID: `emr-42`, owned by the human. **Never use it in rehearsals**, because a finished instance can only be attached to. If it is burned, purge it with `DaprWorkflowClient.purge_workflow("emr-42")` before the demo. Demo graph: `data/memory.rl`. Catalyst app ID for the domain app: `emr-reconciler`.
 
 ## Changelog
 
 - 2026-12-11: initial architecture from the hackathon brief and the review of the Diagrid package.
+- 2026-12-11: domain switched to EMR_DOWNTIME; verified runner facts (single Agent, no approval hook, hard-coded retry policy, no crash detection, so check-then-write) added to §3; mentor questions Q1–Q3; task board v1 (cc).
