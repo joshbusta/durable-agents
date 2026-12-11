@@ -45,19 +45,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-26: Plan B Nasiko publisher (human, 15:10)
-- Layer: L4   | Owner: devin   | Branch: devin/T-26-nasiko-publish   | Est: 1h   | Claimed: 15:12
-- Touches: src/nasiko_publish.py (new), scripts/publish_nasiko.py (new; human moved it from T-09's Plan B list to T-26, 15:10), tests/test_nasiko_publish.py (new), docs/changes/devin-T-26-nasiko-publish.md. **Not** nasiko/, src/llm_ledger/, src/app.py, src/tracing.py (cc, T-09).
-- Spec (human): fallback if T-09's Nasiko deploy misses the 15:30 cutoff. `scripts/publish_nasiko.py --run-id <id> [--ledger PATH] [--dry-run]` publishes the run's LedgerRecords as one Nasiko flow via the Flows API under `$NASIKO_URL/api`: POST /flows, one POST /flows/{id}/steps per record (ts order, agent_name `llm:<model>`, depth = boot index, input_summary `boot <n> · hash <12> · <p>/<c> tok · $<usd>` + `RE-RUN`), POST /flows/{id}/complete with totals. Deterministic flow_id (re-publish never makes a 2nd flow). Auth `NASIKO_URL` + `NASIKO_TOKEN` (Bearer) from env only, never ~/.nasiko/config.json, never logged. `--dry-run` sends nothing. Re-run rules from src/token_report.py. MockTransport tests incl. the cc-emr-7 shape.
-- Status: **PR open**, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/23. Not run against a live Nasiko.
-- Handoff (devin, 15:35):
-  - Works: `scripts/publish_nasiko.py` publishes the run's **durable** ledger lines as one flow `durable-agents-<run_id>` (create, one step per call in ts order with depth = boot index and ` · RE-RUN` on the re-billed call, complete with totals). Re-publish: finished flow → skipped, nothing sent; a half-published `running` flow → only the missing steps, then complete. `--dry-run` prints the exact requests, sends nothing, needs no token. API shapes from Nasiko's `server/src/flows.rs`.
-  - Publish cc-emr-7: `NASIKO_URL=<nasiko base URL> NASIKO_TOKEN=<token> uv run python scripts/publish_nasiko.py --run-id cc-emr-7 --ledger data/llm_calls.cc.jsonl` (add `--dry-run` first to see the requests).
-  - Verify: `make check` (286 passed), `uv run pytest -q tests/test_nasiko_publish.py` (9).
-  - **Human decision still open: the token source.** `NASIKO_TOKEN` must be a credential Nasiko's `Claims` extractor accepts as `Authorization: Bearer` (a user session JWT works; whether an API/agent token does is unverified). Env only, never `~/.nasiko/config.json` or `.env`.
-  - Gotchas: flows the sweeper timed out can't be resumed (skipped); naive-baseline lines are not published; `src/token_report.annotate()` is new and `side()` uses it (same output).
-  - Resume note: Built a fallback Nasiko publisher that turns the append-only LLM ledger into one idempotent Nasiko flow per run (deterministic flow ID, resumable partial publish, re-billed call marked), covered by 9 offline tests.
-
 ### T-27: `make preflight` (human, 15:10)
 - Layer: L5   | Owner: devin   | Branch: devin/T-27-preflight   | Est: 0.5h   | Claimed: 15:35
 - Touches: scripts/preflight.py (new), Makefile (`preflight` line only), tests/test_preflight.py (new), docs/changes/devin-T-27-preflight.md
@@ -371,6 +358,19 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-26: Plan B Nasiko publisher (human, 15:10)
+- Layer: L4   | Owner: devin   | Branch: devin/T-26-nasiko-publish   | Est: 1h   | Claimed: 15:12
+- Touches: src/nasiko_publish.py (new), scripts/publish_nasiko.py (new; human moved it from T-09's Plan B list to T-26, 15:10), tests/test_nasiko_publish.py (new), docs/changes/devin-T-26-nasiko-publish.md. **Not** nasiko/, src/llm_ledger/, src/app.py, src/tracing.py (cc, T-09).
+- Spec (human): fallback if T-09's Nasiko deploy misses the 15:30 cutoff. `scripts/publish_nasiko.py --run-id <id> [--ledger PATH] [--dry-run]` publishes the run's LedgerRecords as one Nasiko flow via the Flows API under `$NASIKO_URL/api`: POST /flows, one POST /flows/{id}/steps per record (ts order, agent_name `llm:<model>`, depth = boot index, input_summary `boot <n> · hash <12> · <p>/<c> tok · $<usd>` + `RE-RUN`), POST /flows/{id}/complete with totals. Deterministic flow_id (re-publish never makes a 2nd flow). Auth `NASIKO_URL` + `NASIKO_TOKEN` (Bearer) from env only, never ~/.nasiko/config.json, never logged. `--dry-run` sends nothing. Re-run rules from src/token_report.py. MockTransport tests incl. the cc-emr-7 shape.
+- Status: **merged** (PR #23). Not run against a live Nasiko; token source still a human decision.
+- Handoff (devin, 15:35):
+  - Works: `scripts/publish_nasiko.py` publishes the run's **durable** ledger lines as one flow `durable-agents-<run_id>` (create, one step per call in ts order with depth = boot index and ` · RE-RUN` on the re-billed call, complete with totals). Re-publish: finished flow → skipped, nothing sent; a half-published `running` flow → only the missing steps, then complete. `--dry-run` prints the exact requests, sends nothing, needs no token. API shapes from Nasiko's `server/src/flows.rs`.
+  - Publish cc-emr-7: `NASIKO_URL=<nasiko base URL> NASIKO_TOKEN=<token> uv run python scripts/publish_nasiko.py --run-id cc-emr-7 --ledger data/llm_calls.cc.jsonl` (add `--dry-run` first to see the requests).
+  - Verify: `make check` (286 passed), `uv run pytest -q tests/test_nasiko_publish.py` (9).
+  - **Human decision still open: the token source.** `NASIKO_TOKEN` must be a credential Nasiko's `Claims` extractor accepts as `Authorization: Bearer` (a user session JWT works; whether an API/agent token does is unverified). Env only, never `~/.nasiko/config.json` or `.env`.
+  - Gotchas: flows the sweeper timed out can't be resumed (skipped); naive-baseline lines are not published; `src/token_report.annotate()` is new and `side()` uses it (same output).
+  - Resume note: Built a fallback Nasiko publisher that turns the append-only LLM ledger into one idempotent Nasiko flow per run (deterministic flow ID, resumable partial publish, re-billed call marked), covered by 9 offline tests.
 
 ### T-24: Judge-facing README (human, 14:12)
 - Layer: L6   | Owner: devin   | Branch: devin/T-24-readme   | Est: 30m   | Claimed: 14:51
