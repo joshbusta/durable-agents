@@ -5,7 +5,11 @@
   "url": "http://localhost:8000/",
   "preferredTransport": "JSONRPC",
   "supportedInterfaces": [
-    {"url": "http://localhost:8000/", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+    {
+      "url": "http://localhost:8000/",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
   ],
   "agentFramework": "crewai",
   "provider": {
@@ -18,37 +22,79 @@
     "pushNotifications": false,
     "stateTransitionHistory": false
   },
-  "securitySchemes": {},
-  "security": [],
-  "defaultInputModes": ["text/plain"],
-  "defaultOutputModes": ["text/plain"],
+  "securitySchemes": {
+    "bearer": {
+      "type": "http",
+      "scheme": "bearer",
+      "description": "Authorization: Bearer $A2A_TOKEN on message/send. The card itself is public."
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "defaultInputModes": [
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "text/plain"
+  ],
   "skills": [
     {
       "id": "run",
       "name": "Run or resume a reconciliation",
       "description": "Start reconciliation run <id>, or re-attach to it after a crash with the same ID (finished steps replay, only the interrupted step re-runs).",
-      "tags": ["durable", "reconciliation", "resume"],
-      "examples": ["run cc-emr-3"],
-      "inputModes": ["text/plain"],
-      "outputModes": ["text/plain"]
+      "tags": [
+        "durable",
+        "reconciliation",
+        "resume"
+      ],
+      "examples": [
+        "run nasiko-emr-3"
+      ],
+      "inputModes": [
+        "text/plain"
+      ],
+      "outputModes": [
+        "text/plain"
+      ]
     },
     {
       "id": "status",
       "name": "Run status",
       "description": "Workflow status and per-step status of run <id>.",
-      "tags": ["status"],
-      "examples": ["status cc-emr-3"],
-      "inputModes": ["text/plain"],
-      "outputModes": ["text/plain"]
+      "tags": [
+        "status"
+      ],
+      "examples": [
+        "status nasiko-emr-3"
+      ],
+      "inputModes": [
+        "text/plain"
+      ],
+      "outputModes": [
+        "text/plain"
+      ]
     },
     {
       "id": "report",
       "name": "Token and provenance report",
       "description": "Durable resume vs naive restart LLM cost from the call ledger, and one provenance line per EMR write (flags and the paper entries they cite).",
-      "tags": ["tokens", "provenance", "report"],
-      "examples": ["report cc-emr-3"],
-      "inputModes": ["text/plain"],
-      "outputModes": ["text/plain"]
+      "tags": [
+        "tokens",
+        "provenance",
+        "report"
+      ],
+      "examples": [
+        "report nasiko-emr-3"
+      ],
+      "inputModes": [
+        "text/plain"
+      ],
+      "outputModes": [
+        "text/plain"
+      ]
     }
   ],
   "supportsAuthenticatedExtendedCard": false

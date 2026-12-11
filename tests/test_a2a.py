@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from nasiko import a2a_server as a2a
 
-RUN = "devin-emr-61"
+RUN = "nasiko-emr-61"
 WORKER = "http://worker"
 TP1 = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 TP2 = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
@@ -56,7 +57,8 @@ class Worker:
 @pytest.fixture
 def make(tmp_path, monkeypatch):
     monkeypatch.setenv("TRACEPARENT_REGISTRY", str(tmp_path / "tp.json"))
-    monkeypatch.delenv("A2A_PUBLIC_URL", raising=False)
+    for var in ("A2A_PUBLIC_URL", "A2A_TOKEN", "A2A_MAX_RUNS_PER_HOUR", "TUNNEL"):
+        monkeypatch.delenv(var, raising=False)
 
     def _make(routes: dict):
         worker = Worker(routes)
@@ -96,7 +98,8 @@ def test_run_forwards_to_crash_run(make):
     client, worker = make({("POST", "/crash/run"): (200, {"id": RUN, "result": "10 entries reconciled"})})
     text = reply_text(send(client, f"please run {RUN}"))
     assert text == f"{RUN} completed.\n10 entries reconciled"
-    assert [(m, p, json.loads(c)) for m, p, _, c in worker.seen] == [("POST", "/crash/run", {"id": RUN})]
+    assert [(m, p) for m, p, _, _ in worker.seen] == [("GET", f"/runs/{RUN}"), ("POST", "/crash/run")]
+    assert json.loads(worker.seen[1][3]) == {"id": RUN}
 
 
 def test_worker_202_means_still_running(make):
@@ -141,16 +144,16 @@ def test_report_combines_tokens_and_provenance(make):
 
 
 def test_traceparent_registry_is_overwritten_per_run(make, tmp_path):
-    client, _ = make({("POST", "/crash/run"): (202, {}), ("GET", "/runs/devin-emr-62"): (200, {"status": "X"})})
+    client, _ = make({("POST", "/crash/run"): (202, {}), ("GET", "/runs/nasiko-emr-62"): (200, {"status": "X"})})
     reg = tmp_path / "tp.json"
     send(client, f"run {RUN}", headers={"traceparent": TP1, "tracestate": "nasiko=1"})
-    send(client, "status devin-emr-62", headers={"traceparent": TP1})
+    send(client, "status nasiko-emr-62", headers={"traceparent": TP1})
     first = json.loads(reg.read_text())
     assert first[RUN]["traceparent"] == TP1 and first[RUN]["tracestate"] == "nasiko=1"
     send(client, f"run {RUN}", headers={"traceparent": TP2})  # re-attach after a restart: new trace
     after = json.loads(reg.read_text())
     assert after[RUN]["traceparent"] == TP2 and after[RUN]["tracestate"] is None
-    assert after["devin-emr-62"] == first["devin-emr-62"]
+    assert after["nasiko-emr-62"] == first["nasiko-emr-62"]
     assert set(after[RUN]) == {"traceparent", "tracestate", "updated_at"}
     send(client, f"run {RUN}", headers={"traceparent": "garbage"})
     send(client, f"run {RUN}")
@@ -190,13 +193,15 @@ def test_json_rpc_errors(make, body, code):
 @pytest.mark.parametrize(
     "text,expected",
     [
-        ("check the status of run cc-emr-3", ("status", "cc-emr-3")),
-        ("Report on run cc-emr-3 please", ("report", "cc-emr-3")),
-        ("please run emr-42", ("run", "emr-42")),
-        ("cc-emr-2 is done, now run cc-emr-3", ("run", "cc-emr-3")),
-        ("cc-emr-3 status?", ("status", "cc-emr-3")),
-        ("run cc-emr-3-extra", None),
-        ("run xcc-emr-3_", None),
+        ("check the status of run nasiko-emr-3", ("status", "nasiko-emr-3")),
+        ("Report on run nasiko-emr-3 please", ("report", "nasiko-emr-3")),
+        ("please run nasiko-emr-42", ("run", "nasiko-emr-42")),
+        ("run cc-emr-3", None),
+        ("run emr-42", None),
+        ("nasiko-emr-2 is done, now run nasiko-emr-3", ("run", "nasiko-emr-3")),
+        ("nasiko-emr-3 status?", ("status", "nasiko-emr-3")),
+        ("run nasiko-emr-3-extra", None),
+        ("run xnasiko-emr-3_", None),
         ("status", None),
     ],
 )
@@ -205,9 +210,9 @@ def test_parse_command(text, expected):
 
 
 def test_status_question_never_starts_a_run(make):
-    client, worker = make({("GET", "/runs/cc-emr-3"): (200, {"status": "COMPLETED", "steps": []})})
-    send(client, "check the status of run cc-emr-3")
-    assert [(m, p) for m, p, _, _ in worker.seen] == [("GET", "/runs/cc-emr-3")]
+    client, worker = make({("GET", "/runs/nasiko-emr-3"): (200, {"status": "COMPLETED", "steps": []})})
+    send(client, "check the status of run nasiko-emr-3")
+    assert [(m, p) for m, p, _, _ in worker.seen] == [("GET", "/runs/nasiko-emr-3")]
 
 
 def test_worker_read_timeout_is_read_when_the_app_is_built(tmp_path, monkeypatch):
@@ -221,4 +226,157 @@ def test_worker_read_timeout_is_read_when_the_app_is_built(tmp_path, monkeypatch
     monkeypatch.setenv("A2A_WORKER_TIMEOUT", "7")  # as main() sets it from .env before create_app
     client = TestClient(a2a.create_app(WORKER, transport=httpx.MockTransport(handler)))
     send(client, f"run {RUN}")
-    assert seen == [7.0]
+    assert seen and set(seen) == {7.0}
+
+
+# --- auth, exposure, limits (human decision on #19) -------------------------------------------------------------
+
+
+def test_card_is_public_and_advertises_bearer(make, monkeypatch):
+    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")
+    client, _ = make({})
+    card = client.get("/.well-known/agent-card.json").json()
+    assert card["securitySchemes"]["bearer"] == {
+        **card["securitySchemes"]["bearer"],
+        "type": "http",
+        "scheme": "bearer",
+    }
+    assert card["security"] == [{"bearer": []}]
+    assert "s3cret-token" not in json.dumps(card)
+
+
+@pytest.mark.parametrize(
+    "auth,status",
+    [(None, 401), ("Bearer wrong", 401), ("Basic s3cret-token", 401), ("bearer s3cret-token", 200)],
+)
+def test_bearer_token_required_when_set(make, monkeypatch, auth, status):
+    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")
+    client, worker = make({("POST", "/crash/run"): (202, {})})
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "message/send",
+        "params": {"message": {"messageId": "m", "role": "user", "parts": [{"kind": "text", "text": f"run {RUN}"}]}},
+    }
+    r = client.post("/", json=body, headers={"Authorization": auth} if auth else {})
+    assert r.status_code == status
+    if status == 401:
+        assert r.headers["www-authenticate"] == "Bearer" and worker.seen == []
+    else:
+        assert "still running" in reply_text(r.json())
+
+
+def test_no_docs_or_openapi_routes(make):
+    client, _ = make({})
+    assert [client.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")] == [404, 404, 404]
+
+
+@pytest.fixture
+def no_uvicorn(monkeypatch):
+    import uvicorn
+
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append(kw))
+    for var in ("A2A_TOKEN", "TUNNEL", "A2A_HOST"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.chdir(Path(__file__).parent)  # no .env here
+    return calls
+
+
+@pytest.mark.parametrize("host,tunnel", [("0.0.0.0", ""), ("192.168.1.5", ""), ("127.0.0.1", "1")])
+def test_refuses_to_start_exposed_without_token(no_uvicorn, monkeypatch, capsys, host, tunnel):
+    monkeypatch.setenv("TUNNEL", tunnel)
+    with pytest.raises(SystemExit) as e:
+        a2a.main(["--host", host])
+    assert e.value.code == 2 and no_uvicorn == [] and "A2A_TOKEN" in capsys.readouterr().err
+
+
+def test_starts_when_local_or_token_set(no_uvicorn, monkeypatch, capsys):
+    a2a.main(["--host", "127.0.0.1"])
+    monkeypatch.setenv("A2A_TOKEN", "s3cret-token")
+    monkeypatch.setenv("TUNNEL", "1")
+    a2a.main(["--host", "0.0.0.0"])
+    assert [kw["host"] for kw in no_uvicorn] == ["127.0.0.1", "0.0.0.0"]
+    assert "s3cret-token" not in capsys.readouterr().out
+
+
+def test_other_run_ids_are_never_forwarded(make):
+    client, worker = make({})
+    for text in ("run cc-emr-3", "status emr-42", "report devin-emr-1", "run nasiko-emr-3x"):
+        assert reply_text(send(client, text)) == a2a.HELP
+    assert worker.seen == []
+
+
+def test_new_runs_are_rate_limited_but_reattach_is_free(make, monkeypatch):
+    monkeypatch.setenv("A2A_MAX_RUNS_PER_HOUR", "2")
+    client, worker = make(
+        {
+            ("POST", "/crash/run"): (202, {}),
+            ("GET", "/runs/nasiko-emr-9"): (200, {"status": "RUNNING"}),  # started before this adapter
+            ("GET", "/runs/nasiko-emr-1"): (200, {"status": "NOT_FOUND"}),
+        }
+    )
+    assert "still running" in reply_text(send(client, "run nasiko-emr-1"))
+    assert "still running" in reply_text(send(client, "run nasiko-emr-2"))
+    assert reply_text(send(client, "run nasiko-emr-3")).startswith("refused: at most 2 new runs per hour")
+    assert "still running" in reply_text(send(client, "run nasiko-emr-1"))  # re-attach
+    assert "still running" in reply_text(send(client, "run nasiko-emr-9"))  # the worker already knows it
+    posted = [json.loads(c)["id"] for m, p, _, c in worker.seen if m == "POST"]
+    assert posted == ["nasiko-emr-1", "nasiko-emr-2", "nasiko-emr-1", "nasiko-emr-9"]
+    assert all(m == "GET" for m, _, _, _ in worker.seen if m != "POST")
+
+
+def test_rate_limit_window_rolls_over():
+    now = [0.0]
+    lim = a2a.RunLimiter(1, clock=lambda: now[0])
+    assert lim.admit("nasiko-emr-1", lambda: False) and not lim.admit("nasiko-emr-2", lambda: False)
+    now[0] = 3600.0
+    assert lim.admit("nasiko-emr-2", lambda: False)
+
+
+def test_status_and_report_are_read_only(make):
+    client, worker = make(
+        {
+            ("GET", f"/runs/{RUN}"): (200, {"status": "COMPLETED", "steps": []}),
+            ("GET", "/tokens"): (200, TOKENS),
+            ("GET", "/provenance"): (200, {"rows": []}),
+        }
+    )
+    send(client, f"status {RUN}")
+    send(client, f"report {RUN}")
+    assert {m for m, _, _, _ in worker.seen} == {"GET"}
+
+
+@pytest.mark.parametrize(
+    "method,path,ok",
+    [
+        ("POST", "/crash/run", True),
+        ("GET", "/runs/nasiko-emr-1", True),
+        ("GET", "/tokens", True),
+        ("GET", "/provenance", True),
+        ("POST", "/crash/kill", False),
+        ("POST", "/emr/mode", False),
+        ("GET", "/emr/mode", False),
+        ("POST", "/paper-entries", False),
+        ("POST", "/approve", False),
+        ("GET", "/runs/cc-emr-1", False),
+    ],
+)
+def test_only_run_status_tokens_provenance_are_forwarded(method, path, ok):
+    assert a2a.forwarded_ok(method, path) is ok
+
+
+def test_client_hook_blocks_anything_else(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setenv("TRACEPARENT_REGISTRY", str(tmp_path / "tp.json"))
+    app = a2a.create_app(WORKER, transport=httpx.MockTransport(lambda r: seen.append(r) or httpx.Response(200)))
+    hook_client = next(
+        c.cell_contents
+        for route in app.routes
+        if getattr(route, "path", None) == "/"
+        for c in (route.endpoint.__closure__ or ())
+        if isinstance(c.cell_contents, httpx.Client)
+    )
+    with pytest.raises(PermissionError):
+        hook_client.post("/crash/kill")
+    assert seen == []

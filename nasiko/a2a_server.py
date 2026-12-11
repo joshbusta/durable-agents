@@ -7,7 +7,15 @@ The message text names a command and a run ID:
     "run <id>"     -> POST {WORKER_URL}/crash/run {"id": <id>}   (start, or re-attach after a restart)
     "status <id>"  -> GET  {WORKER_URL}/runs/<id>
     "report <id>"  -> GET  {WORKER_URL}/tokens?run_id=<id> and GET {WORKER_URL}/provenance?run_id=<id>
-Worker 202 (or no answer before the read timeout) -> "still running, ask again".
+Worker 202 (or no answer before the read timeout) -> "still running, ask again". Only run IDs nasiko-emr-<n>.
+The adapter forwards ONLY to those four worker endpoints (never /crash/kill, /emr/mode, /paper-entries: chaos
+actions stay on the local dashboard), and starts at most $A2A_MAX_RUNS_PER_HOUR (10) NEW runs per hour;
+re-attaching to a run the worker already knows is free. "status" and "report" are read-only GETs.
+
+Auth: with A2A_TOKEN set, JSON-RPC needs "Authorization: Bearer $A2A_TOKEN" (constant-time compare, never
+logged). The card is public (Nasiko fetches it to register us) and declares the HTTP bearer scheme; Nasiko's
+External agent stores the owner's token and sends it on every forward. Without A2A_TOKEN the adapter refuses to
+start unless it binds 127.0.0.1/localhost/::1 and TUNNEL is not 1.
 
 Every request naming a run ID records its inbound W3C `traceparent` in $TRACEPARENT_REGISTRY (default
 data/traceparents.json), overwriting that run's entry, so a re-attach after a restart updates it. cc's
@@ -23,12 +31,16 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hmac
 import json
 import os
 import re
 import sys
 import threading
+import time
 import uuid
+from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -46,20 +58,23 @@ DEFAULT_WORKER = "http://localhost:8001"
 DEFAULT_REGISTRY = "data/traceparents.json"
 # /crash/run blocks up to the worker's CRASH_WAIT_SECONDS (120 s default) before answering 202.
 DEFAULT_READ_TIMEOUT = "150"
+DEFAULT_MAX_RUNS_PER_HOUR = "10"
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 _VERB = re.compile(r"\b(run|status|report)\b", re.IGNORECASE)
-_RUN_ID = re.compile(r"(?<![\w-])([a-z][a-z0-9]*-emr-\d+|emr-42)(?![\w-])")
+_RUN_ID = re.compile(r"(?<![\w-])(nasiko-emr-\d+)(?![\w-])")
 _TRACEPARENT = re.compile(r"^[0-9a-f]{2}-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$")
 _registry_lock = threading.Lock()
-HELP = 'Send "run <id>", "status <id>" or "report <id>", e.g. "run cc-emr-3".'
+HELP = 'Send "run <id>", "status <id>" or "report <id>", where <id> is nasiko-emr-<n>, e.g. "run nasiko-emr-3".'
 
 
 # --- traceparent registry ------------------------------------------------------------
 
 
 def parse_command(text: str) -> tuple[str, str] | None:
-    """The first command word and the first whole run ID after it (else before it): "status of run cc-emr-3"
-    is a status question, "cc-emr-2 is done, run cc-emr-3" runs cc-emr-3, "cc-emr-3-extra" is no run ID."""
+    """The first command word and the first whole nasiko-emr-<n> ID after it (else before it): "status of run
+    nasiko-emr-3" is a status question, "nasiko-emr-2 is done, run nasiko-emr-3" runs nasiko-emr-3, and
+    "nasiko-emr-3-extra" or "cc-emr-3" is no run ID."""
     verb = _VERB.search(text)
     run_id = verb and (_RUN_ID.search(text, verb.end()) or _RUN_ID.search(text))
     return (verb.group(1).lower(), run_id.group(1)) if run_id else None
@@ -97,6 +112,50 @@ def record_traceparent(run_id: str, traceparent: str | None, tracestate: str | N
 
 # --- commands -> worker --------------------------------------------------------------
 
+_FORWARDED = {("POST", "/crash/run"), ("GET", "/tokens"), ("GET", "/provenance")}
+_RUN_STATUS_PATH = re.compile(r"^/runs/nasiko-emr-\d+$")
+
+
+def forwarded_ok(method: str, path: str) -> bool:
+    """The only worker calls this adapter may make: run, status, tokens, provenance."""
+    return (method, path) in _FORWARDED or (method == "GET" and bool(_RUN_STATUS_PATH.fullmatch(path)))
+
+
+class RunLimiter:
+    """At most `per_hour` NEW runs in any rolling hour. A run already started here, or one the worker
+    already knows (re-attach after a restart), never counts."""
+
+    def __init__(self, per_hour: int, clock: Callable[[], float] = time.monotonic) -> None:
+        self.per_hour, self.clock = per_hour, clock
+        self._started: deque[float] = deque()
+        self._known: set[str] = set()
+        self._lock = threading.Lock()
+
+    def admit(self, run_id: str, worker_knows: Callable[[], bool]) -> bool:
+        with self._lock:
+            if run_id in self._known:
+                return True
+        if worker_knows():
+            with self._lock:
+                self._known.add(run_id)
+            return True
+        with self._lock:
+            now = self.clock()
+            while self._started and now - self._started[0] >= 3600:
+                self._started.popleft()
+            if run_id in self._known:
+                return True
+            if len(self._started) >= self.per_hour:
+                return False
+            self._started.append(now)
+            self._known.add(run_id)
+            return True
+
+
+def worker_knows(client: httpx.Client, run_id: str) -> bool:
+    r = client.get(f"/runs/{run_id}")
+    return r.status_code == 200 and r.json().get("status") not in (None, "NOT_FOUND")
+
 
 def _worker_error(r: httpx.Response) -> str:
     try:
@@ -110,7 +169,12 @@ def _still_running(run_id: str) -> str:
     return f'{run_id} is still running, ask again ("run {run_id}" re-attaches, "status {run_id}" shows progress).'
 
 
-def do_run(client: httpx.Client, run_id: str) -> str:
+def do_run(client: httpx.Client, run_id: str, limiter: RunLimiter | None = None) -> str:
+    if limiter and not limiter.admit(run_id, lambda: worker_knows(client, run_id)):
+        return (
+            f"refused: at most {limiter.per_hour} new runs per hour (A2A_MAX_RUNS_PER_HOUR). "
+            "Re-attaching to an existing run is always allowed."
+        )
     try:
         r = client.post("/crash/run", json={"id": run_id})
     except httpx.TimeoutException:
@@ -157,9 +221,9 @@ def do_report(client: httpx.Client, run_id: str) -> str:
 COMMANDS = {"run": do_run, "status": do_status, "report": do_report}
 
 
-def answer(client: httpx.Client, worker: str, command: str, run_id: str) -> str:
+def answer(client: httpx.Client, worker: str, command: str, run_id: str, limiter: RunLimiter | None = None) -> str:
     try:
-        return COMMANDS[command](client, run_id)
+        return do_run(client, run_id, limiter) if command == "run" else COMMANDS[command](client, run_id)
     except httpx.TransportError:
         return f'worker is down ({worker}). Restart it, then send "{command} {run_id}" again; a run resumes.'
 
@@ -222,31 +286,60 @@ def _rpc_error(rpc_id, code: int, message: str) -> JSONResponse:
     return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}})
 
 
-def agent_card(base_url: str) -> dict:
+def agent_card(url: str) -> dict:
     card = json.loads(CARD_PATH.read_text(encoding="utf-8"))
-    url = os.environ.get("A2A_PUBLIC_URL") or base_url
     card["url"] = url
     for iface in card.get("supportedInterfaces") or []:
         iface["url"] = url
     return card
 
 
+def bearer_ok(header: str, token: str) -> bool:
+    scheme, _, value = header.partition(" ")
+    return scheme.lower() == "bearer" and hmac.compare_digest(value.strip().encode(), token.encode())
+
+
+def exposure_error(host: str) -> str | None:
+    """Why the adapter must not start, or None. Exposed = bound beyond loopback, or TUNNEL=1."""
+    exposed = host not in LOCAL_HOSTS or os.environ.get("TUNNEL", "").strip() == "1"
+    if exposed and not os.environ.get("A2A_TOKEN"):
+        how = " with TUNNEL=1" if host in LOCAL_HOSTS else ""
+        return f"refusing to start: host {host!r}{how} exposes the adapter without auth. Set A2A_TOKEN."
+    return None
+
+
 def create_app(worker: str | None = None, transport: httpx.BaseTransport | None = None) -> FastAPI:
+    token = os.environ.get("A2A_TOKEN") or None
     worker = (worker or os.environ.get("WORKER_URL") or DEFAULT_WORKER).rstrip("/")
+    base_path = httpx.URL(worker).path.rstrip("/")
+
+    def only_forwarded(request: httpx.Request) -> None:
+        path = request.url.path
+        if base_path and path.startswith(base_path):
+            path = path[len(base_path) :]
+        if not forwarded_ok(request.method, path):
+            raise PermissionError(f"A2A adapter never forwards {request.method} {path}")
+
     client = httpx.Client(
         base_url=worker,
         transport=transport,
         timeout=httpx.Timeout(10.0, read=float(os.environ.get("A2A_WORKER_TIMEOUT") or DEFAULT_READ_TIMEOUT)),
+        event_hooks={"request": [only_forwarded]},
     )
-    app = FastAPI(title="emr-downtime-reconciler A2A adapter")
+    limiter = RunLimiter(int(os.environ.get("A2A_MAX_RUNS_PER_HOUR") or DEFAULT_MAX_RUNS_PER_HOUR))
+    app = FastAPI(title="emr-downtime-reconciler A2A adapter", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/.well-known/agent-card.json")
     @app.get("/.well-known/agent.json")
     def card(request: Request):
-        return agent_card(str(request.base_url))
+        return agent_card(os.environ.get("A2A_PUBLIC_URL") or str(request.base_url))
 
     @app.post("/")
     async def rpc(request: Request):
+        if token and not bearer_ok(request.headers.get("authorization", ""), token):
+            return JSONResponse(
+                status_code=401, content={"error": "bearer token required"}, headers={"WWW-Authenticate": "Bearer"}
+            )
         try:
             req = json.loads(await request.body())
         except ValueError:
@@ -265,7 +358,7 @@ def create_app(worker: str | None = None, transport: httpx.BaseTransport | None 
             return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "result": METHODS[method](message, HELP, "help")})
         command, run_id = parsed
         record_traceparent(run_id, request.headers.get("traceparent"), request.headers.get("tracestate"))
-        reply = await asyncio.to_thread(answer, client, worker, command, run_id)
+        reply = await asyncio.to_thread(answer, client, worker, command, run_id, limiter)
         print(f">>> A2A {command} {run_id}", flush=True)
         return JSONResponse(
             {"jsonrpc": "2.0", "id": rpc_id, "result": METHODS[method](message, reply, f"{command}_{run_id}")}
@@ -283,8 +376,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--port", type=int, default=int(os.environ.get("A2A_PORT", "8000")))
     p.add_argument("--worker", default=os.environ.get("WORKER_URL", DEFAULT_WORKER))
     args = p.parse_args(argv)
+    error = exposure_error(args.host)
+    if error:
+        print(error, file=sys.stderr)
+        raise SystemExit(2)
     import uvicorn
 
+    auth = "bearer token" if os.environ.get("A2A_TOKEN") else "none (loopback only)"
+    print(f">>> A2A adapter on {args.host}:{args.port} -> {args.worker}; auth: {auth}", flush=True)
     uvicorn.run(create_app(args.worker), host=args.host, port=args.port)
 
 
