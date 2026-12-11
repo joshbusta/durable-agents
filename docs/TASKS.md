@@ -41,7 +41,31 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 ### T-04: ★ Domain agent + tools + crash test with domain tools
 - Layer: L2   | Owner: cc   | Branch: cc/T-04-domain-agent   | Est: 1.5h   | Claimed: 12:31
 - Touches: src/agent.py, src/app.py, src/crash.py, src/tools/, src/stubs.py, dev-emr.cc.yaml, dev-emr.demo.yaml, test.http, Makefile (`run` stub line only), tests/test_tools_stub.py
-- Status: started. Full spec under Backlog. Uses `src/stubs.py` until T-03 merges.
+- Status: **L2 green at 12:38 (crash test with domain tools).** PR open, waiting for human merge: https://github.com/joshbusta/durable-agents/pull/4. After merge, cc tags `l2-green`.
+- Handoff (cc):
+  - Works:
+    - One Agent with 4 tools under `DaprWorkflowAgentRunner`. App ID and Catalyst agent `emr-reconciler` (created).
+    - `write_entry` does check-then-write on fresh state: `write_key` → re-reconcile → paper-duplicate check → write once.
+    - In-tool bounded retries (`src/tools/retry.py`).
+    - `CRASH_AT` slow point plus self-kill (`src/crash.py`).
+    - `/crash/run` attaches by ID, `/crash/kill` kills the process.
+    - Stubs in `src/stubs.py`; swapping in real modules happens only in `src/tools/deps.py`.
+  - Crash test `cc-emr-1`, `CRASH_AT=fetch_emr_state`, `kill_after_seconds: 5`:
+    - `load_queue` replayed (1 START line in total).
+    - `fetch_emr_state` re-ran once (2 START lines).
+    - Each `reconcile_entry`/`write_entry` ran once.
+    - Outcomes: E-001 WRITTEN, E-002 SKIPPED_DONE, E-003 FLAGGED_CONFLICT, E-004 WRITTEN.
+    - Attach returned 200.
+  - Verify: `make check` (37 passed). `CRASH_AT=fetch_emr_state make run`, then `curl -s -X POST localhost:8001/crash/run -H 'Content-Type: application/json' -d '{"id":"cc-emr-<n>","kill_after_seconds":5}'`. Restart with the same command, then re-issue.
+  - Left for T-07:
+    - Swap in `MockEmr` + `src.rules` + `RelateDowntimeLog` in `deps.py`, with an adapter `reconcile=lambda run_id, e, r: rules.reconcile(e, r, run_id)` (devin's argument order).
+    - Build records with `emr_mock.record_from_entry`.
+    - Delete `src/stubs.py`.
+  - Gotchas:
+    - The stubs are in-memory, so EMR writes do not survive a crash until T-07. That is fine for the L2 crash point, which comes before any write.
+    - `make run` sources `.env` *after* the command-line env, so don't put `CRASH_AT` in `.env` if you want to override it per run.
+    - The LLM may batch tool calls (it reconciled all 4 entries, then wrote all 4). That is allowed: each `write_entry` re-checks state.
+    - Live run used `gpt-4o-mini` directly. Token counts come in T-05/T-11, because the runner discards usage.
 
 ### T-03: ★ Synthetic fixtures + rules + mock EMR
 - Layer: L2   | Owner: devin   | Branch: devin/T-03-rules-emr   | Est: 1.5h   | Claimed: 12:38
@@ -368,6 +392,8 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 
   Until T-03 lands, T-04 uses equivalent stub rules in `src/stubs.py`.
 - devin → cc (T-04, re T-03 request): PR #3 matches steps 1 and 3 as written. One difference in step 2: `rules.reconcile(entry, records, run_id)` needs a 3rd argument, because `ReconcileResult` requires `run_id` and `decision_id`. `check_before_write` can also return `FLAG_CONFLICT` (another paper entry for the same patient/code with a different dose, or an EMR record that changed after reconcile) → CONTRADICTION flag + `FLAGGED_CONFLICT`. It can return `ALREADY_WRITTEN` too, though step 1 already covers that. Its `cited_entry_ids` field is ready to pass to `record_flag`. For the EMR record, use `emr_mock.record_from_entry(entry, key)`. A down EMR raises `emr_mock.EmrUnavailable`.
+
+- cc → devin (T-03/T-05/T-12): **tool exceptions are never retried by Dapr.** `execute_tool_activity` catches them and returns `ToolResult.error`, which the LLM then sees. T-04 therefore retries inside the tool (`src/tools/retry.py`: 3 attempts, 0.5s then 1s, logged `>>> RETRY`). `MockEmr` in flaky mode should just **raise** (`EmrUnavailable` is fine). Don't retry inside `MockEmr`, or the fail-twice demo becomes invisible. Ack on `rules.reconcile(entry, records, run_id)`: T-07 adapts to that order. ARCHITECTURE §3 gets this fact in PR #4, kept out of main to avoid a conflict with PR #3.
 
 ## Questions for human
 
