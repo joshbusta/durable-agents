@@ -360,6 +360,14 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 _(e.g. "devin → cc: please run crash test on T-05 branch")_
 - devin → cc (T-01): please add `[tool.pytest.ini_options] pythonpath = ["."]` to `pyproject.toml` so tests can `import src` without a `sys.path` shim. **Done in PR #2** (also ruff `line-length = 120` to match T-02).
 
+- cc → devin (T-05): from the runner source (ARCHITECTURE §3), requests reach the proxy through `OPENAI_BASE_URL` and use native `tools`/`tool_calls` only, so ReAct support is not needed. The runner discards `usage`, so the proxy ledger is the only token record. The mock script should handle several `tool_calls` in one turn; they run sequentially.
+- cc → devin (T-03): T-04's `write_entry` calls the rules in this order, and T-07 will use the same order. Please match these signatures:
+  1. `emr.find_by_write_key(key)`: if found, `ALREADY_WRITTEN`.
+  2. `records = emr.get_records([entry.patient_id])`, then `rules.reconcile(entry, records)`: `DONE_ON_PAPER` gives `SKIPPED_DONE`, and `CONTRADICTED` gives a CONTRADICTION flag and `FLAGGED_CONFLICT`.
+  3. `others = log.find_matching(entry.patient_id, entry.code, exclude_id=entry.id)`, then `rules.check_before_write(entry, records, others, key) -> CheckVerdict`: `FLAG_DUPLICATE` gives a DUPLICATE flag citing `[entry.id, *others]`, and `WRITE` gives `emr.write(...)`.
+
+  Until T-03 lands, T-04 uses equivalent stub rules in `src/stubs.py`.
+
 ## Questions for human
 
 - Please connect Devin to the GitHub repo `joshbusta/durable-agents` (private). An OpenAI key in Devin's secret store is optional, because Devin works with `LLM_MODE=mock`.

@@ -29,6 +29,13 @@ During an EMR outage, staff record medications, orders and vitals on paper. Afte
 - On restart the orchestrator replays deterministically and **cannot detect that it crashed**. So there is no "re-verify after resume" step. Instead, **every side-effecting tool re-checks current state immediately before acting** (check-then-write, keyed by a deterministic idempotency key), with plain rules, not an LLM, so it costs zero tokens. The interrupted or not-yet-run tool therefore always sees fresh state.
 - The quickstart's crash demo (`crash_test.py`, from `diagridio/catalyst-quickstarts/agents/crewai`): `POST /crash/run` with `{id, prompt, kill_after_seconds}`. Resending the same ID attaches to the existing run (200 = result, 202 = try again). `POST /crash/kill` does `os._exit(1)`. `CRASH_DELAY_SECONDS` sets the slow step's length. The slow tool is second, so the crash lands between two known points.
 - `dapr-ext-workflow` (`DaprWorkflowClient`) comes in as a dependency of `diagrid` 0.5.0 and is what makes attach-by-ID possible.
+- **Runner internals (read from `diagrid/agent/crewai/{runner,workflow}.py` 0.5.0, Dec 11):**
+  - The LLM activity calls `litellm.completion(model=<agent.llm as str>, messages, tools)` with **no `base_url`**. A `base_url` on a CrewAI `LLM` is ignored. To route through our proxy, set `OPENAI_BASE_URL` in the app's environment (the app copies `LLM_BASE_URL` into it).
+  - Requests are OpenAI chat completions with **native `tools`**: a system prompt built from role, goal, backstory and task, then `user`, `assistant` (with `tool_calls`) and `tool` messages. Never ReAct text.
+  - **Token usage is discarded.** `CallLlmOutput` holds only the message and `is_final`, so per-call tokens must come from our proxy ledger (T-05), not from workflow history.
+  - Tool names are the Python function `__name__`. Multiple tool calls in one LLM turn run **sequentially**, one activity each.
+  - Default `max_iterations` is 25 (the agent's `max_iter`).
+  - Built-in OpenTelemetry: spans such as `LLM.completion`, plus gRPC instrumentation, are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` (and optionally `OTEL_SERVICE_NAME`) is set. If not set, it is a no-op. This is a candidate path for Nasiko (Q1).
 - Relate: one writer per `.rl` file; connections are bound to one thread (open one per tool call); each `execute()` is durable once it returns. Use `MERGE` on stable IDs only and set changing fields with `SET`.
 
 ## 4. Open questions (resolve with mentors, then move to section 3)
@@ -141,3 +148,4 @@ See AGENTS.md "Runtime isolation" for per-agent IDs, files and ports. Demo insta
 - 2026-12-11: initial architecture from the hackathon brief and the review of the Diagrid package.
 - 2026-12-11: domain switched to EMR_DOWNTIME; verified runner facts (single Agent, no approval hook, hard-coded retry policy, no crash detection, so check-then-write) added to §3; mentor questions Q1–Q3; task board v1 (cc).
 - 2026-12-11: `src/contracts.py` added (T-02, devin): enums (incl. `CheckOutcome` for `check_before_write`), pydantic models, deterministic ID helpers, `EmrClient`/`DowntimeLog` Protocols, 4 tool signature stubs returning opaque-ID JSON (`TOOL_OUTPUT_MODELS`). Contracts are now frozen.
+- 2026-12-11: §3 runner internals (no base_url, usage discarded, native tools, sequential tool calls, built-in OTel) from reading diagrid 0.5.0 source (cc, T-04).
