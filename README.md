@@ -118,8 +118,8 @@ sequenceDiagram
 
 ![Dashboard: run status, tokens durable vs naive, provenance](docs/img/dashboard.png)
 
-*Dashboard layout, shot over the test fixtures (fake worker): its numbers are sample data, not a measured run.
-The measured numbers are in [Measured: live crash run `cc-emr-31`](#measured-live-crash-run-cc-emr-31).*
+*The dashboard after the measured live run `cc-emr-31`: the same numbers as
+[Measured: live crash run `cc-emr-31`](#measured-live-crash-run-cc-emr-31).*
 
 The full design, including the execution flow and the idempotency rules, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
