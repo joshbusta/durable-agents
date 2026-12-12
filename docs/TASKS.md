@@ -45,6 +45,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-35: dashboard shows the app name ChartOnce (human, 16:36)
+- Layer: L6   | Owner: devin   | Branch: devin/T-35-chartonce-dashboard   | Est: 15m   | Claimed: 16:40
+- Touches: src/dashboard/static/index.html (header/title only), tests/test_dashboard.py (one marker), docs/img/dashboard.png, docs/changes/devin-T-35-chartonce-dashboard.md
+- Spec (human): make the new name ChartOnce prevalent and visible in the UI. Looks only; README header is cc's T-34.
+
 ### T-34: README header uses the new app name ChartOnce (human, 16:50)
 - Layer: L6   | Owner: cc   | Branch: cc/T-34-chartonce-name   | Est: 5m   | Claimed: 16:50
 - Touches: README.md (header only), docs/changes/cc-T-34-chartonce-name.md
