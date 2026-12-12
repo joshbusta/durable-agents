@@ -54,7 +54,8 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: L6   | Owner: cc   | Branch: cc/T-34-chartonce-name   | Est: 5m   | Claimed: 16:50
 - Touches: README.md (header only), docs/changes/cc-T-34-chartonce-name.md
 - Spec (human): the README header is "ChartOnce", the new name for the app.
-- Handoff: _(in progress)_
+- Status: PR #31 open (https://github.com/joshbusta/durable-agents/pull/31), waiting on human merge.
+- Handoff (cc, 16:52): H1 is `ChartOnce`, old title kept as italic subtitle. Verify: README on the branch, line 3. Left: ARCHITECTURE/PITCH titles still say the old name (human to decide).
 
 ### T-32: README polish for judges (human, 16:31)
 - Layer: L6   | Owner: cc   | Branch: cc/T-32-readme-polish   | Est: 0.5h   | Claimed: 16:31
