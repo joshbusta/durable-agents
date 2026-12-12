@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>EMR downtime reconciliation (synthetic demo)</title>
+<title>ChartOnce · EMR downtime reconciliation (synthetic demo)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234c8dff'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg:#0d1117; --panel:#161b22; --panel-2:#1c232c; --line:#2a323c; --fg:#e6edf3; --muted:#8b949e;
@@ -17,7 +18,10 @@
   code, pre, .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   header { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s3); border-bottom:1px solid var(--line); }
   header .title { flex:1; min-width:0; }
-  header h1 { font-size:18px; font-weight:650; margin:0; letter-spacing:-.01em; }
+  header .title { display:flex; align-items:center; gap:var(--s2); }
+  .logo { flex:0 0 auto; width:38px; height:38px; border-radius:10px; background:var(--accent); display:grid; place-items:center; }
+  header h1 { font-size:24px; font-weight:750; margin:0; letter-spacing:-.02em; line-height:1.1; }
+  header h1 .tagline { font-size:15px; font-weight:500; color:var(--muted); letter-spacing:0; margin-left:var(--s1); }
   header .sub { color:var(--muted); font-size:13px; margin-top:2px; }
   header .sub b { color:var(--fg); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-weight:600; }
   .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px;
@@ -94,8 +98,11 @@
 <body>
 <header>
   <div class="title">
-    <h1>EMR downtime reconciliation</h1>
-    <div class="sub">Synthetic data, mock EMR. Run <b id="run-id">…</b></div>
+    <div class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 32 32"><path d="M8 16.5l5 5L24 10.5" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div>
+      <h1>ChartOnce <span class="tagline">EMR downtime reconciliation</span></h1>
+      <div class="sub">Synthetic data, mock EMR. Run <b id="run-id">…</b></div>
+    </div>
   </div>
   <span class="pill up" id="worker-pill">worker up</span>
   <div class="ekg" id="ekg" title="Process monitor for the worker. Not a clinical display.">
@@ -103,7 +110,7 @@
     <span id="ekg-label">worker heartbeat</span>
   </div>
 </header>
-<div id="banner">worker down</div>
+<div id="banner">ChartOnce worker down</div>
 <main>
   <section id="tokens-panel">
     <h2>Tokens: durable vs naive <span class="stale" id="tokens-stale"></span></h2>
@@ -219,7 +226,7 @@ async function poll() {
     workerUp = s.worker.up;
     $("run-id").textContent = s.run_id;
     $("banner").classList.toggle("show", !workerUp);
-    $("banner").textContent = workerUp ? "" : "worker down" + (s.supervisor.reachable ? ` (supervisor: ${s.supervisor.state})` : "");
+    $("banner").textContent = workerUp ? "" : "ChartOnce worker down" + (s.supervisor.reachable ? ` (supervisor: ${s.supervisor.state})` : "");
     $("ekg").classList.toggle("down", !workerUp);
     $("ekg-label").textContent = workerUp ? "worker heartbeat" : "worker down";
     $("worker-pill").className = "pill " + (workerUp ? "up" : "down");
