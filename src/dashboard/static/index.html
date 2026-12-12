@@ -4,58 +4,105 @@
 <meta charset="utf-8">
 <title>EMR downtime reconciliation (synthetic demo)</title>
 <style>
-  :root { --bg:#0f1419; --panel:#182028; --fg:#e6edf3; --muted:#8b98a5; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --accent:#58a6ff; }
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel-2:#1c232c; --line:#2a323c; --fg:#e6edf3; --muted:#8b949e;
+    --accent:#4c8dff; --ok:#3fb950; --bad:#f85149; --warn:#e3b341;
+    --ok-bg:rgba(63,185,80,.12); --bad-bg:rgba(248,81,73,.14); --warn-bg:rgba(227,179,65,.12);
+    --r:10px; --s1:6px; --s2:12px; --s3:18px;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--fg); }
-  header { display:flex; align-items:center; gap:16px; padding:10px 16px; border-bottom:1px solid #263040; }
-  header h1 { font-size:16px; margin:0; flex:1; }
-  header .sub { color:var(--muted); font-size:12px; }
-  .ekg { display:flex; align-items:center; gap:8px; padding:4px 8px; border:1px solid #263040; border-radius:6px; }
-  .ekg.down { border-color:var(--bad); background:#2a1213; }
+  html, body { height:100%; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+         background:var(--bg); color:var(--fg); -webkit-font-smoothing:antialiased; }
+  code, pre, .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  header { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s3); border-bottom:1px solid var(--line); }
+  header .title { flex:1; min-width:0; }
+  header h1 { font-size:18px; font-weight:650; margin:0; letter-spacing:-.01em; }
+  header .sub { color:var(--muted); font-size:13px; margin-top:2px; }
+  header .sub b { color:var(--fg); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-weight:600; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px;
+          font-weight:600; letter-spacing:.02em; border:1px solid transparent; white-space:nowrap; }
+  .pill::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .pill.up { color:var(--ok); background:var(--ok-bg); border-color:rgba(63,185,80,.35); }
+  .pill.down { color:var(--bad); background:var(--bad-bg); border-color:rgba(248,81,73,.45); }
+  .ekg { display:flex; align-items:center; gap:var(--s2); padding:var(--s1) var(--s2); border:1px solid rgba(63,185,80,.35);
+         border-radius:var(--r); background:var(--ok-bg); }
+  .ekg.down { border-color:var(--bad); background:var(--bad-bg); }
   .ekg canvas { display:block; }
-  .ekg span { font-size:12px; color:var(--muted); min-width:92px; }
-  .ekg.down span { color:var(--bad); font-weight:600; }
-  #banner { display:none; padding:8px 16px; background:var(--bad); color:#fff; font-weight:600; }
+  .ekg span { font-size:13px; font-weight:600; color:var(--ok); min-width:110px; }
+  .ekg.down span { color:var(--bad); }
+  #banner { display:none; padding:10px var(--s3); background:var(--bad); color:#fff; font-weight:650; font-size:15px; letter-spacing:.01em; }
   #banner.show { display:block; }
-  main { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:12px 16px; }
-  section { background:var(--panel); border-radius:8px; padding:12px; min-width:0; }
+  main { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:var(--s2); padding:var(--s2) var(--s3) var(--s3); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:var(--s2) var(--s3) var(--s3);
+            min-width:0; transition:opacity .2s, filter .2s; }
   section.wide { grid-column:1 / -1; }
-  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 8px; display:flex; gap:8px; }
-  h2 .stale { color:var(--warn); text-transform:none; letter-spacing:0; }
-  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
-  th, td { text-align:left; padding:4px 6px; border-bottom:1px solid #263040; white-space:nowrap; }
-  th { color:var(--muted); font-weight:500; }
+  section.is-stale { opacity:.55; filter:grayscale(1); }
+  h2 { font-size:12px; font-weight:650; text-transform:uppercase; letter-spacing:.08em; color:var(--muted);
+       margin:0 0 var(--s2); display:flex; align-items:baseline; gap:var(--s1); }
+  h2 .stale { color:var(--warn); text-transform:none; letter-spacing:0; font-weight:500; margin-left:auto; }
+  .cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2); }
+  .card { background:var(--panel-2); border:1px solid var(--line); border-radius:var(--r); padding:var(--s2); min-width:0; }
+  .card .label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .card .big { font-size:30px; font-weight:700; line-height:1.15; margin-top:4px; font-variant-numeric:tabular-nums; letter-spacing:-.02em; }
+  .card .unit { font-size:14px; font-weight:500; color:var(--muted); margin-left:4px; }
+  .card .meta { font-size:13px; color:var(--muted); margin-top:2px; font-variant-numeric:tabular-nums; }
+  .card.saved { border-color:rgba(76,141,255,.5); background:rgba(76,141,255,.10); }
+  .card.saved .big { color:var(--accent); }
+  .card.na .big { color:var(--muted); font-size:22px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
   td.num, th.num { text-align:right; }
-  .saved { margin-top:8px; font-size:15px; }
-  .saved b { color:var(--ok); }
-  .claim { color:var(--muted); font-size:12px; margin-top:4px; }
+  .mini { margin-top:var(--s2); font-size:13px; }
+  .mini td, .mini th { padding:4px 8px; }
+  .claim { color:var(--muted); font-size:13px; margin-top:var(--s2); }
   .pending { color:var(--muted); font-style:italic; }
-  .FLAGGED, .DUPLICATE, .CONTRADICTION { color:var(--warn); font-weight:600; }
-  .DONE, .WRITTEN { color:var(--ok); }
-  .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  button { background:#21262d; color:var(--fg); border:1px solid #363b42; border-radius:6px; padding:6px 10px; cursor:pointer; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:650; letter-spacing:.03em; background:var(--panel-2); color:var(--muted); }
+  .tag.WRITTEN, .tag.DONE, .tag.COMPLETED, .tag.ALREADY_WRITTEN, .tag.SKIPPED_DONE { color:var(--ok); background:var(--ok-bg); }
+  .tag.FLAGGED, .tag.DUPLICATE, .tag.CONTRADICTION, .tag.FLAGGED_DUPLICATE, .tag.FLAGGED_CONFLICT { color:var(--warn); background:var(--warn-bg); }
+  .tag.RUNNING, .tag.PENDING { color:var(--accent); background:rgba(76,141,255,.12); }
+  .tag.FAILED, .tag.ERROR { color:var(--bad); background:var(--bad-bg); }
+  tr.flagged td { background:var(--warn-bg); }
+  tr.flagged td:first-child { box-shadow:inset 3px 0 0 var(--warn); }
+  .chip { display:inline-block; padding:1px 8px; margin:0 4px 0 0; border-radius:999px; border:1px solid var(--line);
+          background:var(--panel-2); font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  tr.flagged .chip { border-color:rgba(227,179,65,.55); color:var(--warn); }
+  .muted { color:var(--muted); }
+  .wk { color:var(--muted); font-size:12px; }
+  .controls { display:flex; flex-wrap:wrap; gap:var(--s1); align-items:center; }
+  .controls + .controls { margin-top:var(--s2); }
+  .controls .lbl { color:var(--muted); font-size:13px; min-width:44px; }
+  button { font:inherit; font-size:14px; font-weight:550; background:var(--panel-2); color:var(--fg); border:1px solid var(--line);
+           border-radius:8px; padding:7px 14px; cursor:pointer; }
   button:hover:not(:disabled) { border-color:var(--accent); }
-  button.danger { border-color:var(--bad); }
-  button:disabled { opacity:.4; cursor:not-allowed; }
-  .hint { color:var(--muted); font-size:12px; }
-  pre { margin:0; max-height:260px; overflow:auto; font-size:12px; color:#c9d1d9; }
-  #msg { color:var(--muted); font-size:12px; }
+  button#b-run { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); border-color:rgba(248,81,73,.55); }
+  button.danger:hover:not(:disabled) { background:var(--bad-bg); border-color:var(--bad); }
+  button:disabled { opacity:.35; cursor:not-allowed; }
+  .hint { color:var(--muted); font-size:13px; }
+  .runhead { display:flex; align-items:center; gap:var(--s1); margin-bottom:var(--s2); }
+  .rungrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:var(--s2); }
+  pre { margin:0; max-height:240px; overflow:auto; font-size:12.5px; line-height:1.5; color:#c9d1d9; background:var(--bg);
+        border:1px solid var(--line); border-radius:8px; padding:var(--s2); }
+  #msg { color:var(--muted); font-size:13px; margin-top:var(--s2); min-height:1.4em; word-break:break-all; }
 </style>
 </head>
 <body>
 <header>
-  <div>
+  <div class="title">
     <h1>EMR downtime reconciliation</h1>
     <div class="sub">Synthetic data, mock EMR. Run <b id="run-id">…</b></div>
   </div>
+  <span class="pill up" id="worker-pill">worker up</span>
   <div class="ekg" id="ekg" title="Process monitor for the worker. Not a clinical display.">
-    <canvas id="ekg-canvas" width="180" height="36"></canvas>
+    <canvas id="ekg-canvas" width="200" height="36"></canvas>
     <span id="ekg-label">worker heartbeat</span>
   </div>
 </header>
 <div id="banner">worker down</div>
 <main>
-  <section>
+  <section id="tokens-panel">
     <h2>Tokens: durable vs naive <span class="stale" id="tokens-stale"></span></h2>
     <div id="tokens"><span class="pending">waiting…</span></div>
   </section>
@@ -66,25 +113,25 @@
       <button id="b-kill" class="danger">Kill worker</button>
       <button id="b-restart">Restart worker</button>
     </div>
-    <div class="controls" style="margin-top:8px">
-      EMR: <button data-mode="up">up</button><button data-mode="down">down</button><button data-mode="flaky">flaky</button>
+    <div class="controls">
+      <span class="lbl">EMR</span><button data-mode="up">up</button><button data-mode="down">down</button><button data-mode="flaky">flaky</button>
       <span class="hint" id="emr-mode"></span>
     </div>
-    <div class="controls" style="margin-top:8px">
+    <div class="controls">
       <button id="b-paper">Add paper entry E-004P</button>
       <span class="hint" id="paper-hint"></span>
     </div>
-    <div class="controls" style="margin-top:8px">
+    <div class="controls">
       <button id="b-approve" disabled>Approve</button>
       <span class="hint">clinician approval (T-14)</span>
     </div>
-    <div id="msg" style="margin-top:8px"></div>
+    <div id="msg"></div>
   </section>
-  <section class="wide">
+  <section class="wide" id="provenance-panel">
     <h2>Provenance <span class="stale" id="provenance-stale"></span></h2>
     <div id="provenance"><span class="pending">waiting…</span></div>
   </section>
-  <section class="wide">
+  <section class="wide" id="run-panel">
     <h2>Run status <span class="stale" id="run-stale"></span></h2>
     <div id="run"><span class="pending">waiting…</span></div>
   </section>
@@ -98,24 +145,33 @@ let workerUp = false;
 
 function staleLabel(id, slot) {
   $(id + "-stale").textContent = slot.stale ? `stale, last good read ${slot.as_of}` : "";
+  $(id + "-panel").classList.toggle("is-stale", !!slot.stale);
 }
+
+const tag = (v) => v ? `<span class="tag ${esc(v)}">${esc(v)}</span>` : "";
 
 function renderTokens(slot, claim) {
   const d = slot.data;
   if (!d) return;
   if (d.pending) { $("tokens").innerHTML = `<span class="pending">pending (${esc(d.pending)})</span>`; return; }
-  const row = (label, s) => `<tr><td>${label}</td><td class="num">${fmt(s.calls)}</td>
-    <td class="num">${fmt((s.prompt_tokens || 0) + (s.completion_tokens || 0))}</td><td class="num">${usd(s.usd)}</td>
-    <td class="num">${fmt(s.replayed)}</td><td class="num">${fmt(s.rerun)}</td></tr>`;
-  let html = `<table><tr><th></th><th class="num">calls</th><th class="num">tokens</th><th class="num">$</th>
+  const tok = (s) => (s.prompt_tokens || 0) + (s.completion_tokens || 0);
+  const card = (label, s) => `<div class="card"><div class="label">${label}</div>
+    <div class="big">${fmt(tok(s))}<span class="unit">tokens</span></div>
+    <div class="meta">${fmt(s.calls)} calls · ${usd(s.usd)}</div></div>`;
+  const durable = d.durable || {}, naive = d.naive || {};
+  const saved = d.saved
+    ? `<div class="card saved"><div class="label">Saved</div><div class="big">${d.saved.pct}%</div>
+       <div class="meta">${fmt(d.saved.tokens)} tokens · ${usd(d.saved.usd)}</div></div>`
+    : `<div class="card na"><div class="label">Saved</div><div class="big">n/a</div>
+       <div class="meta">${d.baseline && !d.baseline.used
+         ? `no complete baseline for ${esc(d.run_id || "this run")}` : "needs both durable and naive runs"}</div></div>`;
+  const row = (label, s) => `<tr><td>${label}</td><td class="num">${fmt(s.calls)}</td><td class="num">${fmt(tok(s))}</td>
+    <td class="num">${usd(s.usd)}</td><td class="num">${fmt(s.replayed)}</td><td class="num">${fmt(s.rerun)}</td></tr>`;
+  $("tokens").innerHTML = `<div class="cards">${card("Durable resume", durable)}${card("Naive restart", naive)}${saved}</div>
+    <table class="mini"><tr><th></th><th class="num">calls</th><th class="num">tokens</th><th class="num">$</th>
     <th class="num">replayed</th><th class="num">re-run</th></tr>
-    ${row("durable resume", d.durable || {})}${row("naive restart", d.naive || {})}</table>`;
-  html += d.saved
-    ? `<div class="saved">Saved <b>${fmt(d.saved.tokens)} tokens</b> (${usd(d.saved.usd)}, ${d.saved.pct}%)</div>`
-    : `<div class="saved pending">Saved: n/a (${d.baseline && !d.baseline.used
-        ? `no complete baseline for ${esc(d.run_id || "this run")}` : "needs both durable and naive runs"})</div>`;
-  html += `<div class="claim">${esc(claim)}</div>`;
-  $("tokens").innerHTML = html;
+    ${row("durable resume", durable)}${row("naive restart", naive)}</table>
+    <div class="claim">${esc(claim)}</div>`;
 }
 
 function renderProvenance(slot) {
@@ -124,21 +180,22 @@ function renderProvenance(slot) {
   if (d.pending) { $("provenance").innerHTML = `<span class="pending">pending (${esc(d.pending)})</span>`; return; }
   const rows = d.rows || [];
   if (!rows.length) { $("provenance").innerHTML = `<span class="pending">no writes yet</span>`; return; }
+  const chips = (ids) => (ids || []).map((c) => `<span class="chip">${esc(c)}</span>`).join("");
   $("provenance").innerHTML = `<table><tr><th>entry</th><th>status</th><th>flag</th><th>cites</th><th>decision</th>
-    <th>rule</th><th>approved by</th><th>write key</th><th>source</th></tr>` + rows.map((r) => `<tr>
-    <td>${esc(r.entry)}</td><td class="${esc(r.status)}">${esc(r.status)}</td>
-    <td class="${esc(r.flag_kind)}">${r.flag_kind ? esc(r.flag_kind) + " (" + esc(r.flag_status) + ")" : ""}</td>
-    <td>${esc((r.cites || []).join(", "))}</td><td>${esc(r.decision)}</td><td>${esc(r.rule)}</td>
-    <td>${esc(r.approved_by)}</td><td>${esc(r.write_key)}</td><td>${esc(r.entry_source)}</td></tr>`).join("") + "</table>";
+    <th>rule</th><th>approved by</th><th>write key</th><th>source</th></tr>` + rows.map((r) => `<tr class="${r.status === "FLAGGED" ? "flagged" : ""}">
+    <td class="mono"><b>${esc(r.entry)}</b></td><td>${tag(r.status)}</td>
+    <td>${r.flag_kind ? tag(r.flag_kind) + ` <span class="muted">${esc(r.flag_status)}</span>` : ""}</td>
+    <td>${chips(r.cites)}</td><td>${esc(r.decision)}</td><td class="muted">${esc(r.rule)}</td>
+    <td class="muted">${esc(r.approved_by)}</td><td class="wk mono">${esc(r.write_key)}</td><td class="muted">${esc(r.entry_source)}</td></tr>`).join("") + "</table>";
 }
 
 function renderRun(slot) {
   const d = slot.data;
   if (!d) return;
   if (d.pending) { $("run").innerHTML = `<span class="pending">pending (${esc(d.pending)})</span>`; return; }
-  const steps = (d.steps || []).map((s) => `<tr><td>${esc(s.step)}</td><td class="${esc(s.status)}">${esc(s.status)}</td></tr>`).join("");
-  $("run").innerHTML = `<div>workflow: <b>${esc(d.status)}</b></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px">
+  const steps = (d.steps || []).map((s) => `<tr><td class="mono">${esc(s.step)}</td><td>${tag(s.status)}</td></tr>`).join("");
+  $("run").innerHTML = `<div class="runhead"><span class="muted">workflow</span> ${tag(d.status)}</div>
+    <div class="rungrid">
     <table><tr><th>step</th><th>status</th></tr>${steps}</table>
     <pre>${esc((d.tool_log || []).join("\n"))}</pre></div>`;
 }
@@ -162,6 +219,8 @@ async function poll() {
     $("banner").textContent = workerUp ? "" : "worker down" + (s.supervisor.reachable ? ` (supervisor: ${s.supervisor.state})` : "");
     $("ekg").classList.toggle("down", !workerUp);
     $("ekg-label").textContent = workerUp ? "worker heartbeat" : "worker down";
+    $("worker-pill").className = "pill " + (workerUp ? "up" : "down");
+    $("worker-pill").textContent = workerUp ? "worker up" : "worker down";
     const p = s.panels;
     renderTokens(p.tokens, s.claim); staleLabel("tokens", p.tokens);
     renderProvenance(p.provenance); staleLabel("provenance", p.provenance);
@@ -203,7 +262,7 @@ function draw() {
   t++;
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.strokeStyle = workerUp ? "#3fb950" : "#f85149";
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 2;
   ctx.beginPath();
   trace.forEach((y, x) => x ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
   ctx.stroke();
