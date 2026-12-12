@@ -45,11 +45,17 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-36: README dashboard screenshot from the real cc-emr-31 run (human, 17:05)
+- Layer: L6   | Owner: cc   | Branch: cc/T-36-real-screenshot   | Est: 15m   | Claimed: 17:05
+- Touches: docs/img/dashboard.png, README.md (image caption only), docs/changes/cc-T-36-real-screenshot.md
+- Spec (human): replace the fixture screenshot with one of the real cc-emr-31 run (worker on cc's port over copies of data/evidence/2026-12-11-cc-emr-31; demo files and emr-42 untouched).
+- Handoff: _(in progress)_
+
 ### T-34: README header uses the new app name ChartOnce (human, 16:50)
 - Layer: L6   | Owner: cc   | Branch: cc/T-34-chartonce-name   | Est: 5m   | Claimed: 16:50
 - Touches: README.md (header + dashboard image caption), docs/PITCH.md (titles + spoken intro; human 16:58), docs/changes/cc-T-34-chartonce-name.md. ARCHITECTURE title renamed on main directly.
 - Spec (human): the README header is "ChartOnce", the new name for the app.
-- Status: PR #31 open (https://github.com/joshbusta/durable-agents/pull/31), waiting on human merge.
+- Status: **merged** (PR #31).
 - Handoff (cc, 16:52): H1 is `ChartOnce`, old title kept as italic subtitle. Verify: README on the branch, line 3. Left: ARCHITECTURE/PITCH titles still say the old name (human to decide).
 
 ### T-32: README polish for judges (human, 16:31)
