@@ -45,11 +45,17 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-37: README for a general audience (no "judges", no "sponsor tools") (human, 17:20)
+- Layer: L6   | Owner: cc   | Branch: cc/T-37-general-audience   | Est: 5m   | Claimed: 17:20
+- Touches: README.md (wording only), docs/changes/cc-T-37-general-audience.md
+- Spec (human): remove mentions of judges; present the README to a general audience.
+- Handoff: _(in progress)_
+
 ### T-36: README dashboard screenshot from the real cc-emr-31 run (human, 17:05)
 - Layer: L6   | Owner: cc   | Branch: cc/T-36-real-screenshot   | Est: 15m   | Claimed: 17:05
 - Touches: docs/img/dashboard.png, README.md (image caption only), docs/changes/cc-T-36-real-screenshot.md
 - Spec (human): replace the fixture screenshot with one of the real cc-emr-31 run (worker on cc's port over copies of data/evidence/2026-12-11-cc-emr-31; demo files and emr-42 untouched).
-- Status: PR #33 open (https://github.com/joshbusta/durable-agents/pull/33), waiting on human merge.
+- Status: **merged** (PR #33).
 - Handoff (cc, 17:15): real 1280×720 shot (41.8%, E-003 contradiction, E-004 duplicate). Verify: open docs/img/dashboard.png on the branch; `make check` 297. How: temp dev file with RELATE/EMR/LLM_LEDGER_PATH/BASELINE_DATA_DIR on copies, mock proxy on 8011 (the worker refuses to start without a reachable proxy), `Google Chrome --headless=new --window-size=1280,720 --virtual-time-budget=10000 --screenshot`. Gotcha: tool log is in-process memory, so it is empty in a re-served run. Supersedes the T-35 request (the fixture shot is replaced).
 
 ### T-34: README header uses the new app name ChartOnce (human, 16:50)
