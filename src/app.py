@@ -28,6 +28,12 @@ from src.crash import crash_target, note_self_kill
 from src.worker_api import router as worker_router
 
 configure_llm_routing()
+if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+    # The CrewAI runner only installs a TracerProvider in serve mode; we use start() + run_async, so
+    # without this its LLM.completion / Tool.execute spans are no-ops (T-09). No-op when unset.
+    from diagrid.agent.core.telemetry import setup_telemetry
+
+    setup_telemetry(os.environ.get("OTEL_SERVICE_NAME") or "emr-reconciler")
 agent = build_agent()
 runner = DaprWorkflowAgentRunner(name="emr-reconciler", agent=agent,
                                  max_iterations=int(os.environ.get("AGENT_MAX_ITER", "25")))
