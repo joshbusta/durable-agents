@@ -1,0 +1,1 @@
+- 2026-12-11: T-32 README layout for judges: centered header with badges, "Results at a glance" callout, contents line, Mermaid architecture + crash-sequence diagrams (validated with mermaid-cli 11), collapsible live quickstart and data/limits section, dashboard image slot `docs/img/dashboard.png` (added by devin's T-33). No claims or numbers changed. (cc)
