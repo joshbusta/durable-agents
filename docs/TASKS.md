@@ -53,7 +53,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Handoff (cc, 16:30):
   - Works: README "Measured" section from live run `cc-emr-31` + baseline attempt `a20261212T001654Z-6d8bb5`: durable 5 calls / 6,903 tok / $0.0012 vs naive 9 / 11,860 / $0.0021, saved 4,957 tok (41.8%). Crash landed inside a tool step, so 0 LLM calls re-billed (4 replayed). Sponsor table: Nasiko row = honest status, Diagrid row = CLI-free Catalyst mode.
   - Verify: `make check` (293 passed); `make token-report ARGS="--run-id cc-emr-31 --ledger data/llm_calls.jsonl"` (ledger is local; `make demo-reset` moves it to `data/bak-<stamp>-llm_calls.jsonl`).
-  - Left: update the Nasiko status line if a traced crash run on Nasiko happens; add `make verify-graph` result for cc-emr-31 (pending: worker still up).
+  - Left: update the Nasiko status line if a traced crash run on Nasiko happens. verify-graph for cc-emr-31 done (0 duplicates), added to the PR.
   - Gotchas: the baseline child logs `LLM_MODE=mock` from .env, but the proxy decides: all ledger lines are `mode=live`.
 
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
