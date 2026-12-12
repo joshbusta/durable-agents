@@ -49,7 +49,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: L6   | Owner: cc   | Branch: cc/T-32-readme-polish   | Est: 0.5h   | Claimed: 16:31
 - Touches: README.md (layout only: header + badges, results callout, Mermaid diagrams, TOC, <details>, image placeholder `docs/img/dashboard.png` that devin's T-33 adds), docs/changes/cc-T-32-readme-polish.md
 - Spec (human): polish only, no changes to claims or numbers. Mermaid must render on GitHub; every link must resolve. PR, no merge.
-- Handoff: _(in progress)_
+- Status: PR #30 open (https://github.com/joshbusta/durable-agents/pull/30), waiting on human merge.
+- Handoff (cc, 16:45):
+  - Works: header + 7 badges, results callout, contents line, Mermaid flowchart + crash sequence, `<details>` for live quickstart and data/limits, dashboard image slot.
+  - Verify: `make check` (297); Mermaid via `npx @mermaid-js/mermaid-cli@11` (system Chrome via a puppeteer config, no Chromium download); every original README line still present (script check in the PR).
+  - Left: `docs/img/dashboard.png` (devin T-33). The `make check` badge is static (no CI): bump it if the count changes.
+  - Gotchas: `graph` is reserved in Mermaid as a node ID. ARCHITECTURE §5 keeps its ASCII flow (PR branches don't edit it).
 
 ### T-33: dashboard visual polish (human, 16:27)
 - Layer: L6   | Owner: devin   | Branch: devin/T-33-dashboard-polish   | Est: 1h   | Claimed: 16:30
