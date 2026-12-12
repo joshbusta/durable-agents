@@ -83,7 +83,9 @@
   button:disabled { opacity:.35; cursor:not-allowed; }
   .hint { color:var(--muted); font-size:13px; }
   .runhead { display:flex; align-items:center; gap:var(--s1); margin-bottom:var(--s2); }
-  .rungrid { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:var(--s2); }
+  .rungrid { display:flex; flex-wrap:wrap; gap:var(--s2); align-items:flex-start; }
+  .rungrid > table { width:auto; flex:0 0 auto; }
+  .rungrid > pre { flex:1 1 360px; min-width:0; }
   pre { margin:0; max-height:240px; overflow:auto; font-size:12.5px; line-height:1.5; color:#c9d1d9; background:var(--bg);
         border:1px solid var(--line); border-radius:8px; padding:var(--s2); }
   #msg { color:var(--muted); font-size:13px; margin-top:var(--s2); min-height:1.4em; word-break:break-all; }
