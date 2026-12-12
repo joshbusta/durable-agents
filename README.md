@@ -1,4 +1,19 @@
+<div align="center">
+
 # Durable EMR downtime reconciliation
+
+**A durable agent that types paper downtime records back into a mock EMR exactly once:<br/>
+killed mid-run, it resumes without re-paying for finished work and flags late duplicates for a clinician.**
+
+![Python 3.11-3.13](https://img.shields.io/badge/python-3.11--3.13-3776AB?logo=python&logoColor=white)
+![CrewAI](https://img.shields.io/badge/CrewAI-agent-FF5A50)
+![Diagrid / Dapr Workflows](https://img.shields.io/badge/Diagrid%20%2F%20Dapr-workflows-0D2192?logo=dapr&logoColor=white)
+![Relate by Neo4j](https://img.shields.io/badge/Relate%20by%20Neo4j-graph-4581C3?logo=neo4j&logoColor=white)
+![Nasiko](https://img.shields.io/badge/Nasiko-tracing-6E40C9)
+![Synthetic data only](https://img.shields.io/badge/data-synthetic%20only-2EA44F)
+![make check: 297 passed](https://img.shields.io/badge/make%20check-297%20passed-brightgreen)
+
+</div>
 
 When an EMR (electronic medical record) system goes down, nurses chart medications, orders and vitals on paper.
 After recovery someone has to type it all back in, and a crash halfway through is the worst moment: re-running from
@@ -8,6 +23,22 @@ down, and restart it with the same run ID: the finished steps replay from histor
 the interrupted step re-runs, and that step re-checks the EMR and the paper log before writing, so the late
 duplicate is **flagged for a clinician instead of written twice**. All patients are synthetic; the agent does
 administrative reconciliation only and never makes a clinical judgment.
+
+> [!NOTE]
+> **Results at a glance**: live crash run `cc-emr-31` on gpt-4o-mini ([details](#measured-live-crash-run-cc-emr-31)).
+> - **41.8% fewer tokens** than a naive restart: 6,903 vs 11,860 (4,957 saved, $0.0009).
+> - **0 completed LLM calls re-billed**: the 4 calls finished before the crash were replayed from workflow history.
+> - **0 duplicates**: E-004 was flagged as a duplicate of E-004P, not written twice, and `make verify-graph` found
+>   0 duplicate nodes or relationships.
+
+**Contents:**
+[The idea](#the-idea-resume-then-check-before-every-write) ·
+[Architecture](#architecture) ·
+[Sponsor tools](#how-the-four-sponsor-tools-are-used-and-why) ·
+[Claims and evidence](#what-we-claim-and-the-evidence) ·
+[Synthetic data and limits](#synthetic-data-and-what-this-is-not) ·
+[Quickstart](#quickstart) ·
+[Credit](#credit)
 
 ## The idea: resume, then check before every write
 
@@ -25,6 +56,68 @@ The result reads like this in the provenance report:
 ```text
 E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not yet approved
 ```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    dash["Dashboard<br/>chaos buttons, tokens, provenance"]
+    nasiko["Nasiko<br/>A2A adapter, LLM gateway traces"]
+    subgraph worker["Worker process"]
+        api["Worker HTTP API"]
+        runner["DaprWorkflowAgentRunner"]
+        agent["CrewAI agent"]
+        tools["4 tools<br/>load_queue, fetch_emr_state,<br/>reconcile_entry, write_entry"]
+        rules["rules.py<br/>plain rules, no LLM"]
+    end
+    catalyst[("Diagrid Catalyst<br/>workflow history")]
+    proxy["LLM proxy + ledger<br/>one line per executed call"]
+    openai["OpenAI gpt-4o-mini"]
+    relate[("Relate graph<br/>chart, paper log, decisions,<br/>writes, flags")]
+    emr[("Mock EMR<br/>JSON file")]
+
+    dash -->|HTTP| api
+    nasiko -.->|"run, status, report"| api
+    api --> runner
+    runner -->|"each LLM and tool call is an activity"| catalyst
+    runner --> agent
+    agent --> tools
+    agent -->|LLM calls| proxy
+    proxy --> openai
+    tools --> rules
+    tools -->|"MERGE on stable IDs"| relate
+    tools -->|"check-then-write"| emr
+```
+
+The crash demo, step by step (`CRASH_AT=write_entry:E-004`):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Op as Operator
+    participant W as Worker (CrewAI + Dapr runner)
+    participant C as Diagrid Catalyst
+    participant G as Relate graph
+    participant E as Mock EMR
+    Op->>W: Start run (run ID cc-emr-31)
+    W->>C: Checkpoint each finished LLM and tool call
+    W->>E: write_entry E-001 to E-003, checking before each write
+    Note over W: write_entry(E-004) starts, nothing written yet
+    Op->>W: Kill worker
+    Op->>G: Add paper entry E-004P while the worker is down
+    Op->>W: Restart with the same run ID
+    C-->>W: Replay finished activities from history (no new LLM calls)
+    W->>G: Re-run write_entry(E-004): re-read the paper log
+    W->>E: Re-read the EMR
+    G-->>W: E-004P is a second paper copy of E-004
+    W->>G: MERGE Flag DUPLICATE citing E-004 and E-004P
+    Note over W,E: E-004 is not written. The flag waits for a clinician.
+```
+
+![Dashboard: run status, tokens durable vs naive, provenance](docs/img/dashboard.png)
+
+The full design, including the execution flow and the idempotency rules, is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## How the four sponsor tools are used, and why
 
@@ -87,12 +180,17 @@ crash and 3 after. Exactly 1 call was re-run: the interrupted one, paid for twic
 
 ## Synthetic data, and what this is not
 
+<details>
+<summary>Opaque IDs in workflow history, synthetic data only, not a compliance claim</summary>
+
 Workflow history is stored in Diagrid Catalyst (cloud), so tool inputs and outputs carry **opaque IDs only**
 (`P-003`, `E-004`, `write_key`, decision outcomes). Medication, dose and notes stay in the local Relate graph and
 mock EMR, and tools look them up by ID. This keeps clinical-looking detail out of activity payloads. It is **not a
 HIPAA or other compliance claim**: the project uses about five hand-written synthetic patients only, never real or
 "de-identified" data, and nothing talks to a real clinical system. Every conflict is flagged for a clinician and
 never auto-resolved.
+
+</details>
 
 ## Quickstart
 
@@ -108,6 +206,9 @@ make check                                                                     #
 RELATE_PATH=data/memory.local.rl make seed && RELATE_PATH=data/memory.local.rl make verify-graph
 make token-report ARGS="--ledger tests/fixtures/ledger_sample.jsonl --baseline-dir tests/fixtures"  # fixture numbers
 ```
+
+<details>
+<summary>Live crash demo (Diagrid account and OpenAI key needed)</summary>
 
 Live crash demo (each in its own terminal; values are the defaults in `.env.example`):
 
@@ -129,8 +230,10 @@ make baseline RUN_ID=cc-emr-1 && make token-report ARGS="--run-id cc-emr-1"
 make verify-graph
 ```
 
+</details>
+
 Use a fresh run ID for each new run: a finished ID can only be attached to. The scripted 3-act demo, with
-fallbacks and a pre-demo checklist, is in `docs/DEMO.md`; how it works is in `docs/ARCHITECTURE.md`.
+fallbacks and a pre-demo checklist, is in [docs/DEMO.md](docs/DEMO.md); how it works is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Credit
 
