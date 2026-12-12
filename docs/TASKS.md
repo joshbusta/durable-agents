@@ -45,6 +45,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-32: README polish for judges (human, 16:31)
+- Layer: L6   | Owner: cc   | Branch: cc/T-32-readme-polish   | Est: 0.5h   | Claimed: 16:31
+- Touches: README.md (layout only: header + badges, results callout, Mermaid diagrams, TOC, <details>, image placeholder `docs/img/dashboard.png` that devin's T-33 adds), docs/changes/cc-T-32-readme-polish.md
+- Spec (human): polish only, no changes to claims or numbers. Mermaid must render on GitHub; every link must resolve. PR, no merge.
+- Handoff: _(in progress)_
+
 ### T-33: dashboard visual polish (human, 16:27)
 - Layer: L6   | Owner: devin   | Branch: devin/T-33-dashboard-polish   | Est: 1h   | Claimed: 16:30
 - Touches: src/dashboard/static/index.html (looks only), docs/img/dashboard.png (new), docs/changes/devin-T-33-dashboard-polish.md
