@@ -79,6 +79,8 @@ and restarted from zero (`make baseline RUN_ID=cc-emr-31`).
   re-billed at all. The only work repeated was that `write_entry` step, which uses no tokens.
 - **Written once, duplicate caught.** E-001 was written to the EMR once. E-004 was not written: the re-run step
   re-read the paper log, found E-004P and opened a `DUPLICATE` flag citing both entries.
+- **No duplicates in the graph.** `make verify-graph` after the run: 0 duplicate nodes or relationships
+  across 10 node and 10 relationship kinds. The paper log holds 5 entries, including E-004P.
 - **The saving depends on where the crash lands.** The more work that finished before the crash, the more a naive
   restart pays for again. This is a 4-entry scenario, so the absolute numbers are small.
 
