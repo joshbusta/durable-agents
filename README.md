@@ -30,10 +30,10 @@ E-004 | FLAGGED | DUPLICATE | cites E-004, E-004P | decision STILL_NEEDED | not 
 
 | Tool | What it does here | Why |
 |---|---|---|
-| **CrewAI** | One agent with four `@tool`s: `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` (`src/agent.py`, `src/tools/`). | The agent decides the order of work; the tools hold all side effects and rules, so they can be made idempotent. |
-| **Diagrid / Dapr Workflows** | `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`) turns each LLM and tool call into a durable activity; workflow history lives in Diagrid Catalyst (`src/app.py`). | This is the "resume" half: crash recovery without re-paying for finished work. Activity payloads carry opaque IDs only (see below). |
+| **CrewAI** | One agent (gpt-4o-mini) with four `@tool`s: `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` (`src/agent.py`, `src/tools/`). | The agent decides the order of work; the tools hold all side effects and rules, so they can be made idempotent. |
+| **Diagrid / Dapr Workflows** | `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`) turns each LLM and tool call into a durable activity; workflow history lives in Diagrid Catalyst (`src/app.py`). Locally it runs under `diagrid dev run`. The same worker also runs with only Catalyst's endpoints and an API token, with no local CLI or sidecar (crash test `cc-emr-9`), and that is how the Nasiko container connects. | This is the "resume" half: crash recovery without re-paying for finished work. Activity payloads carry opaque IDs only (see below). |
 | **Relate by Neo4j** | Embedded graph DB holding the synthetic chart, the paper downtime log, every decision, EMR write and flag, and the provenance between them (`src/graph/`). All writes `MERGE` on stable IDs. | The "check" half needs fresh, local state to re-read before each write, and the provenance graph shows *why* each write happened or was blocked. `make verify-graph` proves there are no duplicates after a crash. |
-| **Nasiko** | Tracing and token accounting for the agent's LLM calls. An A2A adapter (`nasiko/a2a_server.py`) exposes the agent to Nasiko and records each run's inbound W3C `traceparent` so the LLM proxy can forward it to Nasiko's gateway. | Judges should be able to see the pre-crash and post-restart calls, with tokens per call, in a tool we did not write. Integration status: in progress (T-09). |
+| **Nasiko** | Hosting and tracing for the agent's LLM calls. `nasiko/` packages the agent as an uploadable container (`Dockerfile`, `entrypoint.sh`; zip from `scripts/build_nasiko_zip.py`). An A2A adapter (`nasiko/a2a_server.py`) gives it an agent card and the chat commands `run / status / report <run id>`, and records each run's inbound W3C `traceparent`. When the container runs on Nasiko, the LLM proxy sends live calls to Nasiko's LLM gateway with that `traceparent`, so each call shows up in Nasiko's traces with its tokens. `scripts/publish_nasiko.py` is a fallback that publishes a run's ledger as one Nasiko flow. | Judges should be able to see the pre-crash and post-restart calls, with tokens per call, in a tool we did not write. **Status:** the container was uploaded to hosted Nasiko and started. A full traced crash run there was not completed: the free plan has no writable volume for the graph. The publisher has not been run against a live Nasiko. The token numbers below come from our own ledger. |
 
 Supporting pieces we built: a JSON-file **mock EMR** with `up` / `down` / `flaky` modes (`src/emr_mock.py`), pure
 **rules** (`src/rules.py`), an OpenAI-compatible **LLM proxy** that writes one ledger line per call that actually
@@ -55,9 +55,35 @@ make token-report ARGS="--run-id <run id>"
 # Durable resume: X calls / Y tokens / $Z. Naive restart: ... Saved: N tokens ($M, P%).
 ```
 
-The report counts a call as re-run when the same prompt hash appears under two process boots. Live crash test
-`cc-emr-7` (gpt-4o-mini, killed while LLM call #3 was in flight): 3 calls before the crash, 3 after, exactly 1
-re-run. Demo-day numbers come from the live run, not from estimates.
+The report counts a call as re-run when the same prompt hash appears under two process boots.
+
+### Measured: live crash run `cc-emr-31`
+
+Setup:
+- Model: gpt-4o-mini, live calls.
+- The worker was killed inside `write_entry(E-004)`.
+- While it was down, a second paper copy, `E-004P`, was added.
+- It was restarted with the same run ID.
+
+The naive baseline runs the same agent, tools and prompts without durability. It is killed at the same point
+and restarted from zero (`make baseline RUN_ID=cc-emr-31`).
+
+| | LLM calls | Tokens | Cost | Process boots |
+|---|---|---|---|---|
+| Durable resume | 5 | 6,903 | $0.0012 | 2 |
+| Naive restart | 9 | 11,860 | $0.0021 | 2 |
+| **Saved by resuming** | **4** | **4,957 (41.8%)** | **$0.0009** | |
+
+- **Replayed, not re-billed.** The 4 LLM calls finished before the crash came back from workflow history after
+  the restart and were not billed again. The crash landed inside a tool step, so in this run no LLM call was
+  re-billed at all. The only work repeated was that `write_entry` step, which uses no tokens.
+- **Written once, duplicate caught.** E-001 was written to the EMR once. E-004 was not written: the re-run step
+  re-read the paper log, found E-004P and opened a `DUPLICATE` flag citing both entries.
+- **The saving depends on where the crash lands.** The more work that finished before the crash, the more a naive
+  restart pays for again. This is a 4-entry scenario, so the absolute numbers are small.
+
+An earlier live crash test, `cc-emr-7`, was killed while LLM call #3 was in flight. It made 3 calls before the
+crash and 3 after. Exactly 1 call was re-run: the interrupted one, paid for twice.
 
 ## Synthetic data, and what this is not
 
