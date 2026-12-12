@@ -36,7 +36,7 @@ administrative reconciliation only and never makes a clinical judgment.
 **Contents:**
 [The idea](#the-idea-resume-then-check-before-every-write) ·
 [Architecture](#architecture) ·
-[Sponsor tools](#how-the-four-sponsor-tools-are-used-and-why) ·
+[The four tools](#how-the-four-tools-are-used-and-why) ·
 [Claims and evidence](#what-we-claim-and-the-evidence) ·
 [Synthetic data and limits](#synthetic-data-and-what-this-is-not) ·
 [Quickstart](#quickstart) ·
@@ -124,14 +124,14 @@ sequenceDiagram
 The full design, including the execution flow and the idempotency rules, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## How the four sponsor tools are used, and why
+## How the four tools are used, and why
 
 | Tool | What it does here | Why |
 |---|---|---|
 | **CrewAI** | One agent (gpt-4o-mini) with four `@tool`s: `load_queue`, `fetch_emr_state`, `reconcile_entry`, `write_entry` (`src/agent.py`, `src/tools/`). | The agent decides the order of work; the tools hold all side effects and rules, so they can be made idempotent. |
 | **Diagrid / Dapr Workflows** | `DaprWorkflowAgentRunner` (`diagrid.agent.crewai`) turns each LLM and tool call into a durable activity; workflow history lives in Diagrid Catalyst (`src/app.py`). Locally it runs under `diagrid dev run`. The same worker also runs with only Catalyst's endpoints and an API token, with no local CLI or sidecar (crash test `cc-emr-9`), and that is how the Nasiko container connects. | This is the "resume" half: crash recovery without re-paying for finished work. Activity payloads carry opaque IDs only (see below). |
 | **Relate by Neo4j** | Embedded graph DB holding the synthetic chart, the paper downtime log, every decision, EMR write and flag, and the provenance between them (`src/graph/`). All writes `MERGE` on stable IDs. | The "check" half needs fresh, local state to re-read before each write, and the provenance graph shows *why* each write happened or was blocked. `make verify-graph` proves there are no duplicates after a crash. |
-| **Nasiko** | Hosting and tracing for the agent's LLM calls. `nasiko/` packages the agent as an uploadable container (`Dockerfile`, `entrypoint.sh`; zip from `scripts/build_nasiko_zip.py`). An A2A adapter (`nasiko/a2a_server.py`) gives it an agent card and the chat commands `run / status / report <run id>`, and records each run's inbound W3C `traceparent`. When the container runs on Nasiko, the LLM proxy sends live calls to Nasiko's LLM gateway with that `traceparent`, so each call shows up in Nasiko's traces with its tokens. `scripts/publish_nasiko.py` is a fallback that publishes a run's ledger as one Nasiko flow. | Judges should be able to see the pre-crash and post-restart calls, with tokens per call, in a tool we did not write. **Status:** the container was uploaded to hosted Nasiko and started. A full traced crash run there was not completed: the free plan has no writable volume for the graph. The publisher has not been run against a live Nasiko. The token numbers below come from our own ledger. |
+| **Nasiko** | Hosting and tracing for the agent's LLM calls. `nasiko/` packages the agent as an uploadable container (`Dockerfile`, `entrypoint.sh`; zip from `scripts/build_nasiko_zip.py`). An A2A adapter (`nasiko/a2a_server.py`) gives it an agent card and the chat commands `run / status / report <run id>`, and records each run's inbound W3C `traceparent`. When the container runs on Nasiko, the LLM proxy sends live calls to Nasiko's LLM gateway with that `traceparent`, so each call shows up in Nasiko's traces with its tokens. `scripts/publish_nasiko.py` is a fallback that publishes a run's ledger as one Nasiko flow. | Anyone checking a run should be able to see the pre-crash and post-restart calls, with tokens per call, in a tool we did not write. **Status:** the container was uploaded to hosted Nasiko and started. A full traced crash run there was not completed: the free plan has no writable volume for the graph. The publisher has not been run against a live Nasiko. The token numbers below come from our own ledger. |
 
 Supporting pieces we built: a JSON-file **mock EMR** with `up` / `down` / `flaky` modes (`src/emr_mock.py`), pure
 **rules** (`src/rules.py`), an OpenAI-compatible **LLM proxy** that writes one ledger line per call that actually
