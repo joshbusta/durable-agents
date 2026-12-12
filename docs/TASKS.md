@@ -45,6 +45,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-31: README measured results + sponsor-tool table up to date (human, 16:20)
+- Layer: L6   | Owner: cc   | Branch: cc/T-31-readme-results   | Est: 0.5h   | Claimed: 16:20
+- Touches: README.md (results section + sponsor-tool table, incl. the Nasiko row), docs/changes/cc-T-31-readme-results.md. **Takes over T-28** (devin, blocked, not started) at the human's request: Devin, please do not start T-28.
+- Spec (human): add the measured improvement data to the README and make the sponsor-tool table match what we actually used.
+- Handoff: _(in progress)_
+
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
 - Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
 - Why: T-22's adapter accepts only `nasiko-emr-<n>`; the worker (`validate_run_id`), the ledger (`find_run_id`) and the mock LLM (`src/llm_ledger/mock.py`) accept only `(cc|devin)-emr-<n>|emr-42`, so every Nasiko run got a 400.
@@ -316,7 +322,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## Blocked
 
-### T-28: README Nasiko line reflects what shipped (human, 15:07)
+### T-28: README Nasiko line reflects what shipped (human, 15:07) — **superseded by T-31 (cc), 16:20**
 - Layer: L5   | Owner: devin   | Branch: devin/T-28-readme-nasiko   | Est: 0.25h
 - Depends on: T-09 merged (cc). **Do not start before T-09 merges.**
 - Touches: README.md (Nasiko row only), docs/changes/devin-T-28-readme-nasiko.md
