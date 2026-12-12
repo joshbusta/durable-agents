@@ -45,13 +45,6 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-35: dashboard shows the app name ChartOnce (human, 16:36)
-- Layer: L6   | Owner: devin   | Branch: devin/T-35-chartonce-dashboard   | Est: 15m   | Claimed: 16:40
-- Touches: src/dashboard/static/index.html (header/title only), tests/test_dashboard.py (one marker), docs/img/dashboard.png, docs/changes/devin-T-35-chartonce-dashboard.md
-- Spec (human): make the new name ChartOnce prevalent and visible in the UI. Looks only; README header is cc's T-34.
-- Status: **PR open**, waiting for human merge (devin/T-35-chartonce-dashboard).
-- Handoff (devin): dashboard tab title + favicon, logo and large "ChartOnce" header (tagline "EMR downtime reconciliation"), banner "ChartOnce worker down"; screenshot re-shot. Verify: `make check` (297 passed). Left: nasiko/AgentCard.json still names the agent `emr-downtime-reconciler` (what Nasiko shows); renaming it waits for a human decision since cc's T-09 registration uses that card.
-
 ### T-34: README header uses the new app name ChartOnce (human, 16:50)
 - Layer: L6   | Owner: cc   | Branch: cc/T-34-chartonce-name   | Est: 5m   | Claimed: 16:50
 - Touches: README.md (header + dashboard image caption), docs/PITCH.md (titles + spoken intro; human 16:58), docs/changes/cc-T-34-chartonce-name.md. ARCHITECTURE title renamed on main directly.
@@ -382,6 +375,13 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - **Q3 (Diagrid retry), FYI, blocks nothing:** "Can the runner's hard-coded activity retry policy (3 attempts, 1s, backoff 2.0, max 30s) be overridden in 0.5.0?" The plan assumes it can't, and the demo uses a fail-twice dependency.
 
 ## Done
+
+### T-35: dashboard shows the app name ChartOnce (human, 16:36)
+- Layer: L6   | Owner: devin   | Branch: devin/T-35-chartonce-dashboard   | Est: 15m   | Claimed: 16:40
+- Touches: src/dashboard/static/index.html (header/title only), tests/test_dashboard.py (one marker), docs/img/dashboard.png, docs/changes/devin-T-35-chartonce-dashboard.md
+- Spec (human): make the new name ChartOnce prevalent and visible in the UI. Looks only; README header is cc's T-34.
+- Status: **merged** (PR #32).
+- Handoff (devin): dashboard tab title + favicon, logo and large "ChartOnce" header (tagline "EMR downtime reconciliation"), banner "ChartOnce worker down"; screenshot re-shot. Verify: `make check` (297 passed). Left: nasiko/AgentCard.json still names the agent `emr-downtime-reconciler` (what Nasiko shows); renaming it waits for a human decision since cc's T-09 registration uses that card.
 
 ### T-33: dashboard visual polish (human, 16:27)
 - Layer: L6   | Owner: devin   | Branch: devin/T-33-dashboard-polish   | Est: 1h   | Claimed: 16:30
