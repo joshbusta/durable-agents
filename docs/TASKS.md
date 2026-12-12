@@ -45,11 +45,17 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-34: README header uses the new app name ChartOnce (human, 16:50)
+- Layer: L6   | Owner: cc   | Branch: cc/T-34-chartonce-name   | Est: 5m   | Claimed: 16:50
+- Touches: README.md (header only), docs/changes/cc-T-34-chartonce-name.md
+- Spec (human): the README header is "ChartOnce", the new name for the app.
+- Handoff: _(in progress)_
+
 ### T-32: README polish for judges (human, 16:31)
 - Layer: L6   | Owner: cc   | Branch: cc/T-32-readme-polish   | Est: 0.5h   | Claimed: 16:31
 - Touches: README.md (layout only: header + badges, results callout, Mermaid diagrams, TOC, <details>, image placeholder `docs/img/dashboard.png` that devin's T-33 adds), docs/changes/cc-T-32-readme-polish.md
 - Spec (human): polish only, no changes to claims or numbers. Mermaid must render on GitHub; every link must resolve. PR, no merge.
-- Status: PR #30 open (https://github.com/joshbusta/durable-agents/pull/30), waiting on human merge.
+- Status: **merged** (PR #30).
 - Handoff (cc, 16:45):
   - Works: header + 7 badges, results callout, contents line, Mermaid flowchart + crash sequence, `<details>` for live quickstart and data/limits, dashboard image slot.
   - Verify: `make check` (297); Mermaid via `npx @mermaid-js/mermaid-cli@11` (system Chrome via a puppeteer config, no Chromium download); every original README line still present (script check in the PR).
