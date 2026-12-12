@@ -1,0 +1,1 @@
+- 2026-12-11: T-36 `docs/img/dashboard.png` is now a 1280×720 shot of the real cc-emr-31 run (worker on :8001 over copies of data/evidence/2026-12-11-cc-emr-31, no run started), replacing the fixture shot; README caption updated. (cc)
