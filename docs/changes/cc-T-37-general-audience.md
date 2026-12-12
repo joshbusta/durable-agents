@@ -1,1 +1,1 @@
-- 2026-12-11: T-37 README reads for a general audience: no "judges" (Nasiko row), "sponsor tools" heading is now "How the four tools are used, and why" (anchor `#how-the-four-tools-are-used-and-why`). (cc)
+- 2026-12-11: T-37 README reads for a general audience: the Nasiko row no longer mentions judges ("Anyone checking a run should be able to see…"). "Sponsor tools" wording stays. (cc)

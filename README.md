@@ -36,7 +36,7 @@ administrative reconciliation only and never makes a clinical judgment.
 **Contents:**
 [The idea](#the-idea-resume-then-check-before-every-write) ·
 [Architecture](#architecture) ·
-[The four tools](#how-the-four-tools-are-used-and-why) ·
+[Sponsor tools](#how-the-four-sponsor-tools-are-used-and-why) ·
 [Claims and evidence](#what-we-claim-and-the-evidence) ·
 [Synthetic data and limits](#synthetic-data-and-what-this-is-not) ·
 [Quickstart](#quickstart) ·
@@ -124,7 +124,7 @@ sequenceDiagram
 The full design, including the execution flow and the idempotency rules, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## How the four tools are used, and why
+## How the four sponsor tools are used, and why
 
 | Tool | What it does here | Why |
 |---|---|---|
