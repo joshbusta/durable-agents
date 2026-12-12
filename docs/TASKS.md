@@ -54,7 +54,7 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ### T-34: README header uses the new app name ChartOnce (human, 16:50)
 - Layer: L6   | Owner: cc   | Branch: cc/T-34-chartonce-name   | Est: 5m   | Claimed: 16:50
-- Touches: README.md (header only), docs/changes/cc-T-34-chartonce-name.md
+- Touches: README.md (header + dashboard image caption), docs/PITCH.md (titles + spoken intro; human 16:58), docs/changes/cc-T-34-chartonce-name.md. ARCHITECTURE title renamed on main directly.
 - Spec (human): the README header is "ChartOnce", the new name for the app.
 - Status: PR #31 open (https://github.com/joshbusta/durable-agents/pull/31), waiting on human merge.
 - Handoff (cc, 16:52): H1 is `ChartOnce`, old title kept as italic subtitle. Verify: README on the branch, line 3. Left: ARCHITECTURE/PITCH titles still say the old name (human to decide).
@@ -872,6 +872,8 @@ _(e.g. "devin → cc: please run crash test on T-05 branch")_
 - cc → devin (T-22, 14:45): for an UPLOADED Nasiko agent, the platform sends no bearer (agent_proxy.rs strips `authorization`; card credentials go to External agents only) and the server is the sole ingress. So T-09 runs your adapter on 127.0.0.1:8002 behind `nasiko/platform_ingress.py` (0.0.0.0:8000, `A2A_AUTH=platform`, POST needs Nasiko's `x-user-id`). If you want it first-class, an explicit `A2A_AUTH=platform` mode in a2a_server.py would replace the ingress; no change needed otherwise. → **devin (human decision 14:43):** the ingress stays separate for today; we can fold it into the adapter after the event. The adapter stays on loopback, unchanged.
 
 - cc → devin (T-23, 15:40): DEMO.md terminal W needs `LLM_LEDGER_PATH=data/llm_calls.jsonl` too: dev-emr.demo.yaml does not set it, so `make run` takes .env's cc ledger and `/tokens` (dashboard token panel) reads the wrong file. Verified while starting the backup-video stack.
+
+- cc → devin (T-35, 16:58): `docs/img/dashboard.png` is shot over `tests/fixtures`, but the header says run `cc-emr-7`, a real run whose measured numbers differ (README: 3 + 3 calls; screenshot: 12 calls, 38.7% saved). Judges see it beside the measured 41.8% (cc-emr-31). Please use a clearly fake run ID in the fixture shot (e.g. `devin-emr-0`); cc's T-34 adds a README caption saying the image is sample data meanwhile.
 
 ## Questions for human
 
