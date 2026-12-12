@@ -45,11 +45,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
-### T-37: README for a general audience (no "judges", no "sponsor tools") (human, 17:20)
+### T-37: README for a general audience (no "judges") (human, 17:20)
 - Layer: L6   | Owner: cc   | Branch: cc/T-37-general-audience   | Est: 5m   | Claimed: 17:20
 - Touches: README.md (wording only), docs/changes/cc-T-37-general-audience.md
-- Spec (human): remove mentions of judges; present the README to a general audience.
-- Handoff: _(in progress)_
+- Spec (human): remove mentions of judges; present the README to a general audience. "Sponsor" wording is fine (human, 17:22).
+- Status: PR #34 open (https://github.com/joshbusta/durable-agents/pull/34), waiting on human merge.
+- Handoff (cc, 17:23): the one README mention (Nasiko row) now reads "Anyone checking a run…". Verify: `grep -i judge README.md` finds nothing on the branch. Left: docs/PITCH.md still has "judge Q&A" (presenter-only doc, untouched).
 
 ### T-36: README dashboard screenshot from the real cc-emr-31 run (human, 17:05)
 - Layer: L6   | Owner: cc   | Branch: cc/T-36-real-screenshot   | Est: 15m   | Claimed: 17:05
