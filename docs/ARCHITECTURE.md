@@ -1,4 +1,4 @@
-# Architecture: Durable EMR Downtime Reconciliation Agent
+# Architecture: ChartOnce, the durable EMR downtime reconciliation agent
 
 This is the living description of how the system works **right now** and where it is heading. Update it **on `main`, right after** the PR that changes behavior, interfaces or layout is merged (AGENTS.md rule 5). PR branches never edit this file. The changelog lives in `docs/changes/`, one file per PR (rule 10). Mark each item **[built]**, **[in progress]** or **[planned]**.
 
