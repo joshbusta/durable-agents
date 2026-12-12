@@ -45,6 +45,11 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 
 ## In Progress
 
+### T-33: dashboard visual polish (human, 16:27)
+- Layer: L6   | Owner: devin   | Branch: devin/T-33-dashboard-polish   | Est: 1h   | Claimed: 16:30
+- Touches: src/dashboard/static/index.html (looks only), docs/img/dashboard.png (new), docs/changes/devin-T-33-dashboard-polish.md
+- Spec (human): change only how it looks: same endpoints, buttons, IDs and polls. Dark theme with one accent colour, consistent spacing, system font stack; worker up green / down red with flatlined heartbeat / stale panels greyed; big-number token cards (durable vs naive, saved %); provenance table with the FLAGGED row highlighted and cited entries as chips; readable at 1280×720. Screenshot from a mock run. PR, no merge.
+
 ### T-31: README measured results + sponsor-tool table up to date (human, 16:20)
 - Layer: L6   | Owner: cc   | Branch: cc/T-31-readme-results   | Est: 0.5h   | Claimed: 16:20
 - Touches: README.md (results section + sponsor-tool table, incl. the Nasiko row), docs/changes/cc-T-31-readme-results.md. **Takes over T-28** (devin, blocked, not started) at the human's request: Devin, please do not start T-28.
