@@ -49,7 +49,12 @@ Checkpoints: L1 by 12:45 · L2–L3 by 3:00 · L4 by 4:00 · L5–L6 after. If a
 - Layer: L6   | Owner: cc   | Branch: cc/T-31-readme-results   | Est: 0.5h   | Claimed: 16:20
 - Touches: README.md (results section + sponsor-tool table, incl. the Nasiko row), docs/changes/cc-T-31-readme-results.md. **Takes over T-28** (devin, blocked, not started) at the human's request: Devin, please do not start T-28.
 - Spec (human): add the measured improvement data to the README and make the sponsor-tool table match what we actually used.
-- Handoff: _(in progress)_
+- Status: PR #27 open (https://github.com/joshbusta/durable-agents/pull/27), waiting on human merge.
+- Handoff (cc, 16:30):
+  - Works: README "Measured" section from live run `cc-emr-31` + baseline attempt `a20261212T001654Z-6d8bb5`: durable 5 calls / 6,903 tok / $0.0012 vs naive 9 / 11,860 / $0.0021, saved 4,957 tok (41.8%). Crash landed inside a tool step, so 0 LLM calls re-billed (4 replayed). Sponsor table: Nasiko row = honest status, Diagrid row = CLI-free Catalyst mode.
+  - Verify: `make check` (293 passed); `make token-report ARGS="--run-id cc-emr-31 --ledger data/llm_calls.jsonl"` (ledger is local; `make demo-reset` moves it to `data/bak-<stamp>-llm_calls.jsonl`).
+  - Left: update the Nasiko status line if a traced crash run on Nasiko happens; add `make verify-graph` result for cc-emr-31 (pending: worker still up).
+  - Gotchas: the baseline child logs `LLM_MODE=mock` from .env, but the proxy decides: all ledger lines are `mode=live`.
 
 ### T-25: Contract: accept `nasiko-emr-<n>` run IDs (human, 14:43)
 - Layer: L4   | Owner: cc   | Branch: cc/T-25-nasiko-run-id   | Est: 20m   | Claimed: 14:44
