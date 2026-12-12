@@ -1,0 +1,1 @@
+- 2026-12-11: T-37 README reads for a general audience: the Nasiko row no longer mentions judges ("Anyone checking a run should be able to see…"). "Sponsor tools" wording stays. (cc)
