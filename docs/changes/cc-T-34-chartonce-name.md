@@ -1,0 +1,2 @@
+- 2026-12-11: T-34 README header renamed to the new app name **ChartOnce**; "Durable EMR downtime reconciliation" stays as its subtitle. Other docs (ARCHITECTURE, PITCH, DEMO) still use the old descriptive title. (cc)
+- 2026-12-11: T-34 also: docs/PITCH.md title, slide title and spoken intro use ChartOnce; README dashboard image gets a caption saying it shows fixture (sample) data, not a measured run. (cc)

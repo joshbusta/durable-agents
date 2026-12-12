@@ -1,6 +1,8 @@
 <div align="center">
 
-# Durable EMR downtime reconciliation
+# ChartOnce
+
+*Durable EMR downtime reconciliation*
 
 **A durable agent that types paper downtime records back into a mock EMR exactly once:<br/>
 killed mid-run, it resumes without re-paying for finished work and flags late duplicates for a clinician.**
@@ -115,6 +117,9 @@ sequenceDiagram
 ```
 
 ![Dashboard: run status, tokens durable vs naive, provenance](docs/img/dashboard.png)
+
+*Dashboard layout, shot over the test fixtures (fake worker): its numbers are sample data, not a measured run.
+The measured numbers are in [Measured: live crash run `cc-emr-31`](#measured-live-crash-run-cc-emr-31).*
 
 The full design, including the execution flow and the idempotency rules, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
