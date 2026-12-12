@@ -1,0 +1,1 @@
+- 2026-12-11: T-34 README header renamed to the new app name **ChartOnce**; "Durable EMR downtime reconciliation" stays as its subtitle. Other docs (ARCHITECTURE, PITCH, DEMO) still use the old descriptive title. (cc)

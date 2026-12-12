@@ -1,6 +1,8 @@
 <div align="center">
 
-# Durable EMR downtime reconciliation
+# ChartOnce
+
+*Durable EMR downtime reconciliation*
 
 **A durable agent that types paper downtime records back into a mock EMR exactly once:<br/>
 killed mid-run, it resumes without re-paying for finished work and flags late duplicates for a clinician.**
