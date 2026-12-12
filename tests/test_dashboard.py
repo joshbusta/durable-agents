@@ -233,7 +233,7 @@ def test_restart_needs_a_supervisor():
 
 def test_index_page_has_the_panels_and_heartbeat():
     html = client(World()).get("/").text
-    for marker in ('id="tokens"', 'id="provenance"', 'id="run"', "worker heartbeat", 'id="banner"'):
+    for marker in ('id="tokens"', 'id="provenance"', 'id="run"', "worker heartbeat", 'id="banner"', "<title>ChartOnce", "<h1>ChartOnce"):
         assert marker in html
     assert "<audio" not in html  # no sound
 

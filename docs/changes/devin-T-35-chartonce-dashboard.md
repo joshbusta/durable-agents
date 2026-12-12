@@ -1,0 +1,1 @@
+- 2026-12-11: T-35 dashboard shows the app name ChartOnce: browser tab title and favicon, a logo plus a large "ChartOnce" header with "EMR downtime reconciliation" as the tagline, and the worker-down banner reads "ChartOnce worker down". Looks only; endpoints, polls, buttons and element IDs unchanged. `docs/img/dashboard.png` re-shot. (devin)
