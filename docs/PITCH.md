@@ -1,4 +1,4 @@
-# Pitch (3 minutes) and judge Q&A
+# ChartOnce: pitch (3 minutes) and judge Q&A
 
 Spoken script for the live demo in `docs/DEMO.md`; the acts and timings match it. Numbers are never written here:
 read them from `make token-report ARGS="--run-id emr-42 --ledger data/llm_calls.jsonl"` (or add `--json`) on demo
@@ -22,7 +22,7 @@ If the report prints `no complete baseline`, say there is no savings number, not
 > put all of it back into the EMR. If that job crashes halfway, you either pay to start over or you risk charting
 > the same medication twice.
 >
-> This agent does that reconciliation. The patients are synthetic and the EMR is a mock we own. For each paper
+> ChartOnce is an agent that does that reconciliation. The patients are synthetic and the EMR is a mock we own. For each paper
 > entry, plain rules decide: still needed, already done, or contradicted. No LLM makes a clinical call, and every
 > conflict goes to a clinician.
 >
@@ -55,7 +55,7 @@ If the report prints `no complete baseline`, say there is no savings number, not
 
 ## One slide
 
-**Title:** Durable EMR downtime reconciliation: resume, then check before every write
+**Title:** ChartOnce: resume, then check before every write
 
 1. **Problem.** Paper charting during an EMR outage has to be reconciled afterwards. A crash mid-job means paying
    to start over, and a paper copy found during the outage can be charted twice.
